@@ -122,5 +122,5 @@ Rails.application.routes.draw do
 
   root to: 'home#index'
 
-  match '*path' => "institutions#index", via: [:get], as: :institution
+  match '/*path' => "institutions#index", via: [:get], as: :institution
 end
