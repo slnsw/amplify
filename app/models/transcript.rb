@@ -156,7 +156,7 @@ class Transcript < ApplicationRecord
   end
 
   def self.get_for_home_page(params)
-    Rails.cache.fetch("#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page:#{Digest::SHA1.hexdigest(params)}", expires_in: 15.minutes) do
+    Rails.cache.fetch("#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page:#{Digest::SHA1.hexdigest(params.to_s)}", expires_in: 15.minutes) do
       sort = params[:sort_by].to_s
       query = build_base_query_for_home_page
       query = apply_filters_to_query(query, params)
