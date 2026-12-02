@@ -60,10 +60,12 @@ class Transcript < ApplicationRecord
 
   def publish!
     update!(published_at: Time.current, publish: true)
+    Rails.cache.delete_if {|k, v| k =~ "#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page" }
   end
 
   def unpublish!
     update!(published_at: nil, publish: false)
+    Rails.cache.delete_if {|k, v| k =~ "#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page" }
   end
 
   def transcription_conventions
