@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'digest/sha1'
+
 # rubocop:disable Metrics/ClassLength
 class Transcript < ApplicationRecord
   has_paper_trail
@@ -152,10 +154,12 @@ class Transcript < ApplicationRecord
   end
 
   def self.get_for_home_page(params)
-    sort = params[:sort_by].to_s
-    query = build_base_query_for_home_page
-    query = apply_filters_to_query(query, params)
-    apply_sorting_to_query(query, sort, params)
+    Rails.cache.fetch("#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page:#{Digest::SHA1.hexdigest(params)}", expires_in: 15.minutes) do
+      sort = params[:sort_by].to_s
+      query = build_base_query_for_home_page
+      query = apply_filters_to_query(query, params)
+      apply_sorting_to_query(query, sort, params)
+    end
   end
 
   def self.build_base_query_for_home_page
