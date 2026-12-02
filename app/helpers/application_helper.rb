@@ -59,7 +59,7 @@ module ApplicationHelper
   #       if the title is empty -> 'Amplify'
   #       if the title is not empty -> '<title> | Amplify'
   def page_title
-    title = 'Amplify'
+    title = +'Amplify'
     title.prepend("#{@page_title} | ") if @page_title
     title
   end
