@@ -1,5 +1,5 @@
 ---
-applyTo: ["config/deploy.rb", "Capfile", "codebuild/**/*", "bin/staging-smoke", "spec/staging/**/*"]
+applyTo: "config/deploy.rb,config/deploy/**/*,Capfile,codebuild/**/*,bin/staging-smoke,spec/staging/**/*"
 description: "Deploying and verifying Amplify — Capistrano and CodeBuild, the linked_files trap that made repository changes inert, the read-only staging guard, and the bucket staging shares with production."
 ---
 

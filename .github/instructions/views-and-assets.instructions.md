@@ -1,5 +1,5 @@
 ---
-applyTo: ["app/views/**/*", "app/assets/**/*", "gulp/**/*", "app/helpers/**/*", "spec/support/page_objects/**/*", "spec/features/**/*"]
+applyTo: "app/views/**/*,app/assets/**/*,gulp/**/*,gulpfile.js,app/helpers/**/*,spec/support/page_objects/**/*,spec/features/**/*"
 description: "Views, decorators and the Gulp asset pipeline in Amplify — Bootstrap 4.3, committed bundles, Summernote's AutoSync, and why a CSS selector must never be built from user text."
 ---
 
@@ -25,7 +25,7 @@ Views resolve a bundle through `ApplicationHelper#gulp_asset` (`app/helpers/appl
 
 `npx gulp js` also runs `js-deps`, which copies jQuery and j-toker out of `node_modules` into `gulp/js/vendor`. `js.cookie.js` is deliberately *not* copied — the vendored copy is patched for a prototype-pollution advisory, and `gulpfile.js` says so at the task. The hash is applied after `//=include` expansion for the same class of reason: hashing the entry point first digests only the include directives, so patching a vendored file would leave the served URL unchanged and keep the old copy in caches.
 
-New Gulp bundles are served through `gulp_asset`; a Sprockets file is served with `javascript_include_tag` on its manifest name. `app/views/layouts/cms.html.erb` hardcodes `<script src="/assets/js/templates.js">` and `<script src="/assets/js/admin.js">`, and neither unhashed file is in `public/assets/js`; do not copy that shape.
+New Gulp bundles are served through `gulp_asset`; a Sprockets file is served with `javascript_include_tag` on its manifest name. Two shapes here do the opposite and neither is precedent. `app/views/layouts/cms.html.erb` hardcodes `<script src="/assets/js/templates.js">` and `<script src="/assets/js/admin.js">`, and neither unhashed file is in `public/assets/js`; do not copy that shape. `app/views/transcripts/show.html.erb:15,40` writes per-project paths by hand — `stylesheet_link_tag "/#{project_key}/assets/css/styles.css"` and `javascript_include_tag "/#{project_key}/assets/js/custom.js"` — which resolves to whatever the project content under `project/<project-id>/` ships rather than to a compiled bundle; do not copy that shape for a bundle this repository builds.
 
 ## Presentation logic goes in a decorator
 

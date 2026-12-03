@@ -1,5 +1,5 @@
 ---
-applyTo: ["app/jobs/**/*.rb", "spec/jobs/**/*.rb"]
+applyTo: "app/jobs/**/*.rb,spec/jobs/**/*.rb"
 description: "Sidekiq job conventions for Amplify — the Azure speech-to-text pipeline, rescue ordering, and the /tmp realpath trap on macOS."
 ---
 
@@ -8,6 +8,8 @@ description: "Sidekiq job conventions for Amplify — the Azure speech-to-text p
 ## The Azure speech-to-text pipeline
 
 `Azure::SpeechToTextJob` in `app/jobs/azure/` is where the pipeline lives. `Transcript#process_speech_to_text_for_audio_file` is an `after_save` that enqueues it with `perform_later(id)` when the audio changed and `transcript_type` is `azure`, and from there the job downloads the source audio with OpenURI into a `Tempfile`, marks the transcript `:started` with `update_columns`, runs `Azure::SpeechToTextService#recognize` (ffmpeg to wav, then `node speech-to-text.js`), writes the recognized lines into `transcript_lines` inside a transaction, and finishes with `:completed` or, on failure, `:failed` plus `process_message` and a Bugsnag notification.
+
+Two guards decide whether anything in that sequence happens. `perform` returns immediately when `transcript.process_started?` is already true, and the line-writing transaction is wrapped in `if transcript.transcript_lines.count == 0`. Re-enqueuing the job to refresh the lines therefore does not refresh them: the audio is downloaded and uploaded again, the transcript finishes `:completed`, and the existing lines are left as they were.
 
 The rest — `RecalculateTranscriptsJob`, `SitemapJob`, `DailyAnalyticsJob`, `DeleteInstitutionJob`, `VoiceBaseUploadJob` — are single-purpose and queue on `:default`.
 

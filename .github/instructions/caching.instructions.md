@@ -1,5 +1,5 @@
 ---
-applyTo: ["app/models/**/*.rb", "app/controllers/**/*.rb"]
+applyTo: "app/models/**/*.rb,app/controllers/**/*.rb"
 description: "Caching rules that each broke production once — clear from after_commit not after_save, never store a relation, delete_matched is the only store purge, and seeded pagination for a random order."
 ---
 

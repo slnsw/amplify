@@ -1,5 +1,5 @@
 ---
-applyTo: ["config/initializers/bugsnag.rb", "spec/initializers/**/*", "app/jobs/**/*.rb", "app/services/**/*.rb"]
+applyTo: "config/initializers/bugsnag.rb,spec/initializers/**/*,app/jobs/**/*.rb,app/services/**/*.rb"
 description: "How Bugsnag is configured in Amplify, how the release stage is resolved, why unknown paths are discarded as bot traffic, and how to query the project from an agent session."
 ---
 

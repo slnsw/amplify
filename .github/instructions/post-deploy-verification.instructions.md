@@ -39,7 +39,7 @@ STAGING_URL=https://<staging origin> bin/staging-smoke
 bin/staging-smoke https://<staging origin>   # the same, by argument
 ```
 
-With neither, the script prints `STAGING_URL is not set, so nothing was verified. Exiting 0.` — a zero exit that verified nothing, which is why the report's `Target:` line is worth reading before the verdict.
+With neither, the script prints `STAGING_URL is not set, so nothing was verified. Exiting 0.` and exits 0 before any report is written, so that terminal message is the evidence — there is no report to read. A run that did produce a report has a `Target:` line, and that line is worth reading before the verdict.
 
 It writes `tmp/staging_report/report.md` — a table of journey, result, duration and screenshot, plus failures, browser console entries and the external links it did not visit — with one PNG per journey under `tmp/staging_report/screenshots/`. A failed journey exits it non-zero, and the exit code and the report agree about that — but not about anything earlier: the report directory is deleted before `rspec` starts, so a run that dies booting Rails — a local test database that is not there, a bundle that will not load — exits non-zero with an absent or header-only report, and the terminal output is then the only evidence of why. `STAGING_EMAIL`/`STAGING_PASSWORD` add the staff journeys and `STAGING_ADMIN_EMAIL`/`STAGING_ADMIN_PASSWORD` the admin ones; both pairs are skipped, not failed, when unset, so a report with fewer rows than usual is a configuration fact and not a pass.
 

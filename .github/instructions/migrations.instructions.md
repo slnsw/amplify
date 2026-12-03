@@ -23,7 +23,7 @@ That cuts both ways. A change to the *code* of an applied migration never reache
 
 ## `exec_query` needs positional binds
 
-Migrations that write SQL by hand use `execute` — `db/migrate/20230404013631_add_pg_search_dmetaphone_support_functions.rb` and `db/migrate/20230323024119_add_pg_search_pg_trigram_support_functions.rb` create the extensions and functions that way, and neither takes parameters. A third `execute` call exists, in the vendored `db/migrate/20180718045631_change_collation_for_tag_names.acts_as_taggable_on_engine.rb:12`, but it sits behind `ActsAsTaggableOn::Utils.using_mysql?` and never runs here; the two above are the ones that matter.
+Migrations that write SQL by hand use `execute` — `db/migrate/20230404013631_add_pg_search_dmetaphone_support_functions.rb` and `db/migrate/20230323024119_add_pg_search_pg_trigram_support_functions.rb` create the extensions and functions that way, and neither takes parameters. A third migration, the vendored `db/migrate/20180718045631_change_collation_for_tag_names.acts_as_taggable_on_engine.rb:12`, contains an `execute`, but it sits behind `ActsAsTaggableOn::Utils.using_mysql?` and never runs here; the two above are the ones that matter.
 
 If you do need bind parameters, `exec_query` takes positional `$1, $2` placeholders with `ActiveRecord::Relation::QueryAttribute` typed binds; named `:symbol` placeholders are not supported. `Reports::UserContributions` is the working example, and note that id binds use the column's own type (`Collection.type_for_attribute('id')`) rather than `ActiveRecord::Type::Integer`, which is 4 bytes and raises `ActiveModel::RangeError` above 2^31−1.
 
