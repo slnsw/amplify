@@ -848,7 +848,14 @@ RSpec.describe Transcript, type: :model do
     # `increment`, say - reads back as nothing, which leaves every key on the default
     # token and makes invalidation a silent no-op while MemoryStore looks healthy.
     describe 'through the Redis store production uses' do
-      let(:redis) { Redis.new(url: ENV.fetch('REDIS_URL', 'redis://localhost:6379/15')) }
+      # A database of its own. `REDIS_URL` points at the one Sidekiq uses, so this
+      # example must not be able to reach anything the application stored, and it
+      # removes only the key it wrote rather than flushing the database.
+      let(:redis) do
+        url = URI.parse(ENV.fetch('REDIS_URL', 'redis://localhost:6379'))
+        url.path = '/15'
+        Redis.new(url: url.to_s)
+      end
 
       around do |example|
         previous = Rails.cache
@@ -856,7 +863,7 @@ RSpec.describe Transcript, type: :model do
         example.run
       ensure
         Rails.cache = previous
-        redis.flushdb
+        redis.del(described_class::HOME_PAGE_CACHE_VERSION_KEY)
       end
 
       # The store is given a default expiry on purpose: the token must not inherit it.
