@@ -41,11 +41,11 @@ module HomeSearch
     )
   end
 
-  # Only a seed this application generated continues a listing; anything else
-  # starts a fresh window rather than minting a cache entry per arbitrary string.
+  # Only a seed this application issued continues a listing; anything else starts
+  # a fresh window rather than minting a cache entry per arbitrary string.
   def home_page_seed_param
     given = params[:seed].to_s
-    given.match?(/\A\h{40}\z/) ? given : Transcript.home_page_seed
+    Transcript.issued_home_page_seed?(given) ? given : Transcript.home_page_seed
   end
 
   def home_page_listing
@@ -62,8 +62,12 @@ module HomeSearch
     @seed = @build_params[:seed]
   end
 
+  # An explicit `.html` in the path would override the `format=js` query parameter
+  # on the append request, so the path is kept format-free.
   def home_page_url(page)
-    "#{request.path}?#{home_page_params.merge(page: page).to_query}"
+    path = request.path
+    path = path.delete_suffix(".#{params[:format]}") if params[:format].present?
+    "#{path}?#{home_page_params.merge(page: page).to_query}"
   end
 
   def load_institutions

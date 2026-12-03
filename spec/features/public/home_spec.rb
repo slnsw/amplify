@@ -64,8 +64,23 @@ RSpec.feature 'Home page', :js do
     HomePage.new.visit_path
 
     page.execute_script("$('[data-load-more]').trigger('click'); $('[data-load-more]').trigger('click');")
+    wait_for_ajax_settle
 
     expect(page).to have_css('.transcript_item__title', count: 2)
+  end
+
+  # An explicit `.html` must not survive into the data URL: the path's format
+  # wins over the query parameter, so jQuery would receive HTML instead of JS.
+  scenario 'does not carry an explicit html format into the Load more URL', :aggregate_failures, js: false do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+
+    visit '/home.html'
+
+    expect(page.find('[data-load-more]')[:href]).not_to include('.html')
   end
 
   # Keyboard users must not lose their place when the focused button is replaced.

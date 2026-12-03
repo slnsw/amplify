@@ -418,6 +418,10 @@ RSpec.describe Transcript, type: :model do
       expect(described_class.get_updated_after(1.day.ago).per_page).to eq(500)
     end
 
+    it 'breaks ties on the id so paging cannot reorder equal timestamps' do
+      expect(described_class.get_updated_after(1.day.ago).to_sql).to match(/updated_at DESC.*transcripts\.id DESC/)
+    end
+
     it 'returns transcripts updated after given date' do
       result = described_class.get_updated_after(1.day.ago)
       expect(result).to include(new_transcript)
@@ -477,6 +481,17 @@ RSpec.describe Transcript, type: :model do
 
       expect(orders[0]).to eq(orders[1])
       expect(orders[0]).not_to eq(orders[2])
+    end
+  end
+
+  describe '.issued_home_page_seeds' do
+    it 'covers the current window and the previous ones, not the next', :aggregate_failures do
+      time = Time.zone.parse('2026-12-03 10:00:00')
+      seeds = described_class.issued_home_page_seeds(time)
+
+      expect(seeds).to include(described_class.home_page_seed(time))
+      expect(seeds).to include(described_class.home_page_seed(time - 15.minutes))
+      expect(seeds).not_to include(described_class.home_page_seed(time + 15.minutes))
     end
   end
 
@@ -768,6 +783,27 @@ RSpec.describe Transcript, type: :model do
       described_class.get_for_home_page({})
 
       expect { transcript.publish! }.not_to raise_error
+      expect(Rails.cache.exist?(cache_key)).to be(false)
+    end
+
+    it 'is cleared when a transcript is destroyed', :aggregate_failures do
+      described_class.get_for_home_page({})
+
+      expect { transcript.destroy! }.not_to raise_error
+      expect(Rails.cache.exist?(cache_key)).to be(false)
+    end
+
+    it 'is cleared when the transcript collection is unpublished', :aggregate_failures do
+      described_class.get_for_home_page({})
+
+      expect { transcript.collection.unpublish! }.not_to raise_error
+      expect(Rails.cache.exist?(cache_key)).to be(false)
+    end
+
+    it 'is cleared when the collection institution is hidden', :aggregate_failures do
+      described_class.get_for_home_page({})
+
+      expect { transcript.collection.institution.update!(hidden: true) }.not_to raise_error
       expect(Rails.cache.exist?(cache_key)).to be(false)
     end
 

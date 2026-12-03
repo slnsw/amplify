@@ -69,7 +69,10 @@ RSpec.describe InstitutionsController, type: :controller do
     end
 
     context 'when a page and seed are given' do
-      before { allow(TranscriptService).to receive(:home_page_listing).and_return(items: [], more: false) }
+      before do
+        allow(TranscriptService).to receive(:home_page_listing).and_return(items: [], more: false)
+        allow(Transcript).to receive(:issued_home_page_seed?).and_return(true)
+      end
 
       it 'passes them through to the listing' do
         get :index, params: { path: institution.slug, page: 2, seed: 'b' * 40 }

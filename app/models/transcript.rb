@@ -52,6 +52,7 @@ class Transcript < ApplicationRecord
   attribute :audio_item_url_title, :string, default: 'View audio in Library catalogue'
   attribute :image_item_url_title, :string, default: 'View image in Library catalogue'
 
+  before_destroy :mark_home_page_cache_stale
   after_save :process_speech_to_text_for_audio_file
   after_commit :clear_cached_home_page
 
@@ -62,13 +63,17 @@ class Transcript < ApplicationRecord
   # The flag is set before the save: `after_commit` runs as soon as the write
   # commits, which for a save with no enclosing transaction is inside `update!`.
   def publish!
-    @home_page_cache_stale = true
+    mark_home_page_cache_stale
     update!(published_at: Time.current, publish: true)
   end
 
   def unpublish!
-    @home_page_cache_stale = true
+    mark_home_page_cache_stale
     update!(published_at: nil, publish: false)
+  end
+
+  def mark_home_page_cache_stale
+    @home_page_cache_stale = true
   end
 
   # Clearing the cache inside the save's transaction leaves a window: a concurrent
@@ -304,6 +309,19 @@ class Transcript < ApplicationRecord
     Digest::SHA1.hexdigest("home-page:#{time.to_i / HOME_PAGE_CACHE_TTL.to_i}")
   end
 
+  # A client may only continue a window this application issued: the current one
+  # and enough previous ones for a long paging session to finish. Anything else
+  # would mint a cache entry per arbitrary string.
+  SEED_WINDOWS_BACK = 2
+
+  def self.issued_home_page_seeds(time = Time.current)
+    (0..SEED_WINDOWS_BACK).map { |back| home_page_seed(time - (back * HOME_PAGE_CACHE_TTL)) }
+  end
+
+  def self.issued_home_page_seed?(seed)
+    issued_home_page_seeds.include?(seed.to_s)
+  end
+
   # The homepage renders one page of items; `transcriptsPerPage` is what the project
   # sets, and the same value the older `get_for_homepage` path paginated by.
   def self.home_page_size
@@ -385,7 +403,7 @@ class Transcript < ApplicationRecord
         { project_uid: ENV.fetch('PROJECT_ID', nil), is_published: 1, update_after: date }
       )
       .distinct
-      .order('updated_at DESC')
+      .order('updated_at DESC, transcripts.id DESC')
       .paginate(page: page, per_page: per_page)
   end
 

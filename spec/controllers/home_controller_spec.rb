@@ -74,6 +74,7 @@ RSpec.describe HomeController, type: :controller do
       allow(Theme).to receive(:order).with(name: :asc).and_return([])
       allow(SortList).to receive(:list).and_return([])
       allow(Transcript).to receive(:home_page_seed).and_return(generated_seed)
+      allow(Transcript).to receive(:issued_home_page_seed?) { |seed| seed == given_seed }
       allow(TranscriptService).to receive(:home_page_listing).and_return(items: [], more: false)
     end
 
@@ -82,6 +83,15 @@ RSpec.describe HomeController, type: :controller do
 
       expect(TranscriptService).to have_received(:home_page_listing)
         .with(hash_including(page: 2, seed: given_seed))
+    end
+
+    it 'rejects a seed it never issued' do
+      allow(Transcript).to receive(:issued_home_page_seed?).and_return(false)
+
+      get :index, params: { page: 1, seed: 'c' * 40 }
+
+      expect(TranscriptService).to have_received(:home_page_listing)
+        .with(hash_including(seed: generated_seed))
     end
 
     it 'replaces a seed it did not generate' do
