@@ -7,6 +7,10 @@ window.location.reload();
 var list = document.querySelector('.transcript_results__list');
 var previous = list ? list.children.length : 0;
 $(list).append("<%= j render(partial: 'home/transcript_items', locals: { transcripts: @transcripts }) %>");
+// Browsers without `object-fit` have their thumbnails rewritten once on ready, so
+// rows appended after that keep their `<img>` and render stretched. Re-run it here,
+// before focus moves, so the appended rows match the ones already on the page.
+if (window.legacyThumbnails) window.legacyThumbnails();
 // Replacing the button removes the focused element, so a keyboard user would
 // lose their place. Move focus to the first row that was just appended.
 var buttonFocused = document.activeElement === document.querySelector('[data-load-more]');

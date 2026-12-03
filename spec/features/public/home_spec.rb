@@ -53,6 +53,25 @@ RSpec.feature 'Home page', :js do
     expect(page).to have_css('.transcript_item__title', count: 2)
   end
 
+  # `legacyThumbnails` rewrites an `<img>` into a background-image div for browsers
+  # without `object-fit`, and it ran once on ready - so the rows Load more appended
+  # kept their `<img>` and rendered stretched in those browsers. Overriding the
+  # feature test is how a browser without `object-fit` is available here.
+  scenario 'applies the object-fit fallback to appended thumbnails', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    home = HomePage.new.visit_path
+
+    page.execute_script('window.Modernizr = { testProp: function() { return false; } };')
+    home.load_more
+
+    expect(page).to have_css('a.transcript_item[title="Zulu transcript"] .transcript_item__image.object-fit-compat')
+    expect(page).to have_no_css('a.transcript_item[title="Zulu transcript"] img.transcript_item__image')
+  end
+
   # Two clicks before the first response lands must not request page two twice,
   # which would append the same rows twice.
   scenario 'ignores a second click while the next page is loading', :aggregate_failures do
