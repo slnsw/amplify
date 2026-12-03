@@ -8,4 +8,10 @@ Bugsnag.configure do |config|
   # Defaults to Rails.env, which is the same on every host when RAILS_ENV is 'production'.
   release_stage = ENV['BUGSNAG_RELEASE_STAGE'].presence
   config.release_stage = release_stage if release_stage
+
+  # The catch-all route resolves any unknown path as an institution slug, so bot
+  # traffic for /_phpmyadmin, /.well-known and the like arrives here as
+  # RecordNotFound. Visitors get the app's 404 page either way, but at several
+  # hundred events a day these bury the errors worth reading.
+  config.discard_classes << 'ActiveRecord::RecordNotFound'
 end
