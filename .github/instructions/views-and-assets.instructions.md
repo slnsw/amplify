@@ -43,7 +43,7 @@ The helper modules still carry presentation code and are not precedent: `app/hel
 
 ## A zero-argument IIFE has its own `arguments`
 
-`gulp/js/utilities.js` defines the `UTIL` namespace inside `(function () { … })()`, and `gulp/js/analytics.js` opens the same way, while the jQuery plugins alongside them take `$` as a parameter. Inside a zero-argument IIFE, `arguments` is that IIFE's own empty argument list and not the enclosing function's, so a lookup that reads `arguments[0]` there gets `undefined` however the outer function was called — pass the value in as a named parameter instead. `node -e '(function(){ console.log(arguments.length) })("x")'` prints `0`, which is the proof; `grep -rn '^(function' gulp/js --include=*.js` is the inventory, and nothing under `gulp/js/vendor/` is precedent.
+`gulp/js/utilities.js` defines the `UTIL` namespace inside `(function () { … })()`, and `gulp/js/analytics.js` opens the same way, while the jQuery plugins alongside them take `$` as a parameter. Inside a zero-argument IIFE, `arguments` is that IIFE's own empty argument list and not the enclosing function's, so a lookup that reads `arguments[0]` there gets `undefined` however the outer function was called — pass the value in as a named parameter instead. `node -e '(function (outer) { (function () { console.log(arguments[0]) })() })("x")'` prints `undefined`, which is the proof; `grep -rn '^(function' gulp/js --include=*.js` is the inventory, and nothing under `gulp/js/vendor/` is precedent.
 
 ## Never build a CSS selector from user text
 

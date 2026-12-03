@@ -29,6 +29,6 @@ Build the key in one method so the prefix used to write and the pattern used to 
 
 ## Paginate a random order with a seed
 
-Paginate a random order with a *seed* (`ORDER BY md5(id::text || seed)`) carried in the query string, not `RANDOM()`: `RANDOM()` re-rolls per request, so page 2 repeats page 1 and skips the rest.
+Paginate a random order with a *seed* (`ORDER BY md5(transcripts.id::text || seed)`) carried in the query string, not `RANDOM()`: `RANDOM()` re-rolls per request, so page 2 repeats page 1 and skips the rest. `Transcript.randomize_list` takes `seed:`, `offset:` and `limit:`, and `Transcript.home_page_listing` asks for one row past the page to answer "is there another" without a second query.
 
-The homepage's random order is not paginated today — `Transcript.randomize_list` is `order(Arel.sql('RANDOM()')).limit(home_page_size)`, a single page of at most `home_page_size` items — so this rule binds the moment that list gains a page parameter, or a second random list appears.
+The homepage and institution listings are paginated this way. The seed is not per visitor: `Transcript.home_page_seed` derives it from a window that matches `HOME_PAGE_CACHE_TTL`, so every visitor in a window shares one order and one cache entry, and `Transcript.issued_home_page_seed?` accepts only the windows the application issued — a continuation older than that restarts the listing rather than appending a different shuffle. The title order is the other kind of total order: `NATURAL_TITLE_KEY` encodes each digit run as a length prefix so it sorts by magnitude at any length.
