@@ -174,7 +174,9 @@ class Transcript < ApplicationRecord
       sort = params[:sort_by].to_s
       query = build_base_query_for_home_page
       query = apply_filters_to_query(query, params)
-      apply_sorting_to_query(query, sort, params)
+      # `.to_a` because a relation marshals as SQL, not as rows: caching one would
+      # re-run the query - and the random order - on every cache hit.
+      apply_sorting_to_query(query, sort, params).to_a
     end
   end
 

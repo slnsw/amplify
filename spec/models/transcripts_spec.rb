@@ -599,60 +599,79 @@ RSpec.describe Transcript, type: :model do
       end
     end
   end
-# `after_save :publish_if_needed` (Publishable) runs `publish!`/`unpublish!` on any
-# save that changes `publish`, so a mistake in the cache flush below surfaces on the
-# admin CMS rather than only here.
-describe 'the cached homepage listing' do
-  around do |example|
-    previous = Rails.cache
-    Rails.cache = ActiveSupport::Cache::MemoryStore.new
-    example.run
-  ensure
-    Rails.cache = previous
-  end
 
-  let(:transcript) { create(:transcript, publish: 0) }
-  let(:cache_key) { described_class.home_page_cache_key({}) }
-
-  it 'is cached with the parameters as part of the key', :aggregate_failures do
-    described_class.get_for_home_page({})
-
-    expect(Rails.cache.exist?(cache_key)).to be(true)
-    expect(described_class.home_page_cache_key({ sort_by: 'title_asc' })).not_to eq(cache_key)
-  end
-
-  it 'is cleared when a transcript is published', :aggregate_failures do
-    described_class.get_for_home_page({})
-
-    expect { transcript.publish! }.not_to raise_error
-    expect(Rails.cache.exist?(cache_key)).to be(false)
-  end
-
-  it 'is cleared when a transcript is unpublished', :aggregate_failures do
-    published = create(:transcript, publish: 1)
-    described_class.get_for_home_page({})
-
-    expect { published.unpublish! }.not_to raise_error
-    expect(Rails.cache.exist?(cache_key)).to be(false)
-  end
-
-  # `after_save :publish_if_needed` reaches publish! while the caller's save is still
-  # open, so clearing there would let a concurrent request cache the pre-commit rows
-  # for the whole 15-minute lifetime. The update path is what the CMS uses.
-  it 'is cleared only once the enclosing transaction commits', :aggregate_failures do
-    cleared = false
-    allow(Rails.cache).to receive(:delete_matched).and_wrap_original do |original, *args|
-      cleared = true
-      original.call(*args)
-    end
-    described_class.get_for_home_page({})
-
-    ActiveRecord::Base.transaction do
-      transcript.update(publish: 1)
-      expect(cleared).to be(false)
+  # `after_save :publish_if_needed` (Publishable) runs `publish!`/`unpublish!` on any
+  # save that changes `publish`, so a mistake in the cache flush below surfaces on the
+  # admin CMS rather than only here.
+  describe 'the cached homepage listing' do
+    around do |example|
+      previous = Rails.cache
+      Rails.cache = ActiveSupport::Cache::MemoryStore.new
+      example.run
+    ensure
+      Rails.cache = previous
     end
 
-    expect(cleared).to be(true)
+    let(:transcript) { create(:transcript, publish: 0) }
+    let(:cache_key) { described_class.home_page_cache_key({}) }
+
+    it 'is cached with the parameters as part of the key', :aggregate_failures do
+      described_class.get_for_home_page({})
+
+      expect(Rails.cache.exist?(cache_key)).to be(true)
+      expect(described_class.home_page_cache_key({ sort_by: 'title_asc' })).not_to eq(cache_key)
+    end
+
+    it 'is cleared when a transcript is published', :aggregate_failures do
+      described_class.get_for_home_page({})
+
+      expect { transcript.publish! }.not_to raise_error
+      expect(Rails.cache.exist?(cache_key)).to be(false)
+    end
+
+    it 'is cleared when a transcript is unpublished', :aggregate_failures do
+      published = create(:transcript, publish: 1)
+      described_class.get_for_home_page({})
+
+      expect { published.unpublish! }.not_to raise_error
+      expect(Rails.cache.exist?(cache_key)).to be(false)
+    end
+
+    # A relation marshals as its SQL, so a cached relation is re-queried whenever it is
+    # read - and with a random order that means a new listing each time rather than the
+    # cached one. Reading it is what the view does, so the read is part of the measurement.
+    it 'serves a cache hit without querying again', :aggregate_failures do
+      described_class.get_for_home_page({})
+
+      queries = []
+      collect = lambda do |_name, _started, _finished, _id, payload|
+        queries << payload[:sql] unless payload[:name] == 'SCHEMA' || payload[:cached]
+      end
+      titles = ActiveSupport::Notifications.subscribed(collect, 'sql.active_record') do
+        described_class.get_for_home_page({}).map(&:title)
+      end
+
+      expect(titles).to be_an(Array)
+      expect(queries).to be_empty
+    end
+
+    # `after_save :publish_if_needed` reaches publish! while the caller's save is still
+    # open, so clearing there would let a concurrent request cache the pre-commit rows
+    # for the whole 15-minute lifetime. The update path is what the CMS uses.
+    it 'is cleared only once the enclosing transaction commits', :aggregate_failures do
+      cleared = false
+      allow(Rails.cache).to receive(:delete_matched).and_wrap_original do |original, *args|
+        cleared = true
+        original.call(*args)
+      end
+      described_class.get_for_home_page({})
+
+      ActiveRecord::Base.transaction do
+        transcript.update(publish: 1)
+        expect(cleared).to be(false)
+      end
+
+      expect(cleared).to be(true)
+    end
   end
-end
 end
