@@ -158,8 +158,8 @@ class Transcript < ApplicationRecord
 
   def self.sort_string(sort)
     sort_options = {
-      'title_asc' => 'transcripts.title asc, transcripts.id asc',
-      'title_desc' => 'transcripts.title desc, transcripts.id desc',
+      'title_asc' => "#{NATURAL_TITLE_KEY} asc, transcripts.id asc",
+      'title_desc' => "#{NATURAL_TITLE_KEY} desc, transcripts.id desc",
       'percent_completed_desc' =>
         'transcripts.percent_completed desc, transcripts.percent_edited desc, transcripts.id asc',
       'percent_completed_asc' =>
@@ -188,7 +188,7 @@ class Transcript < ApplicationRecord
 
     Rails.cache.fetch(key, expires_in: HOME_PAGE_CACHE_TTL) do
       query = apply_filters_to_query(build_base_query_for_home_page, params)
-      items, more = home_page_page(query, params[:sort_by].to_s, params, page: page, seed: seed)
+      items, more = home_page_page(query, params, page: page, seed: seed)
       { items: items, more: more }
     end
   end
@@ -264,37 +264,30 @@ class Transcript < ApplicationRecord
     )
   end
 
+  # A zero-padded token view of the title, so digit runs sort numerically ("Track
+  # 2" before "Track 10"). Inline because `db/schema.rb` cannot carry the function
+  # a `create_function` migration would need, and CI builds the test database from
+  # that schema. `.to_a` keeps a relation out of the cache: it would marshal as SQL.
+  NATURAL_TITLE_KEY = <<~SQL.squish.freeze
+    (SELECT string_agg(CASE WHEN token[1] ~ '^[0-9]+$' THEN lpad(token[1], 20, '0') ELSE token[1] END, '' ORDER BY ord)
+       FROM regexp_matches(transcripts.title, '([0-9]+|[^0-9]+)', 'g') WITH ORDINALITY AS tokens(token, ord))
+  SQL
+
   # Asking for one row beyond the page answers "is there another page" without a
-  # second query. The title sorts run in Ruby over every row, so they slice there
-  # instead, and `.to_a` keeps a relation out of the cache: it would marshal as SQL.
-  def self.home_page_page(query, sort, params, page:, seed:)
+  # second query.
+  def self.home_page_page(query, params, page:, seed:)
     offset = (page - 1) * home_page_size
-
-    if sort.match(/title/i)
-      page_of_title_sorted(query, sort, offset)
-    else
-      page_of_ordered(query, params, offset: offset, seed: seed)
-    end
-  end
-
-  def self.page_of_title_sorted(query, sort, offset)
-    ordered = title_ordered_rows(query, sort)
-    [ordered.slice(offset, home_page_size) || [], ordered.size > offset + home_page_size]
-  end
-
-  def self.page_of_ordered(query, params, offset:, seed:)
-    order = sort_string(params[:sort_by])
-    rows = if order
-             query.order(order).offset(offset).limit(home_page_size + 1).to_a
-           else
-             randomize_list(query, seed: seed, offset: offset, limit: home_page_size + 1).to_a
-           end
+    rows = home_page_rows(query, params, offset: offset, seed: seed)
     [rows.first(home_page_size), rows.size > home_page_size]
   end
 
-  def self.title_ordered_rows(query, sort)
-    arr = query.sort_by { |e| [e.title.gsub(/\d+/) { |num| "#{num.length} #{num}" }, e.id] }
-    sort == 'title_asc' ? arr : arr.reverse
+  # `sort_string` only ever returns a value from its fixed map, never a request
+  # parameter, which is why the raw `order` may go through `Arel.sql`.
+  def self.home_page_rows(query, params, offset:, seed:)
+    order = sort_string(params[:sort_by])
+    return randomize_list(query, seed: seed, offset: offset, limit: home_page_size + 1).to_a if order.nil?
+
+    query.order(Arel.sql(order)).offset(offset).limit(home_page_size + 1).to_a
   end
 
   def self.randomize_list(query, seed: home_page_seed, offset: 0, limit: home_page_size)
@@ -322,13 +315,11 @@ class Transcript < ApplicationRecord
   def self.get_for_homepage(page = 1, options = {})
     page ||= 1
     str_order = sort_string(options)
-    project = Project.getActive
-    per_page = 500
-    per_page = project[:data]['transcriptsPerPage'].to_i if project && project[:data]['transcriptsPerPage']
+    per_page = home_page_size
     Rails.cache.fetch("#{ENV.fetch('PROJECT_ID', nil)}/transcripts/#{page}/#{per_page}/#{options[:order]}",
                       expires_in: 10.minutes) do
       query = base_homepage_query(page, per_page)
-      query = query.order(str_order) if str_order
+      query = query.order(Arel.sql(str_order)) if str_order
       query
     end
   end

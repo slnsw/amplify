@@ -425,7 +425,28 @@ RSpec.describe Transcript, type: :model do
     end
   end
 
-  describe '.title_ordered_rows' do
+  # The natural order lives in SQL now, so these go through the listing rather
+  # than a Ruby sort.
+  describe '#get_for_home_page title ordering' do
+    let(:collection) { create :collection, :published }
+
+    before do
+      create :transcript, :published, title: 'Track 10', collection: collection,
+                                      project_uid: 'nsw-state-library-amplify', lines: 1
+      create :transcript, :published, title: 'Track 2', collection: collection,
+                                      project_uid: 'nsw-state-library-amplify', lines: 1
+    end
+
+    # Digit runs sort numerically: plain ORDER BY title would put 10 before 2.
+    it 'sorts digit runs numerically in both directions', :aggregate_failures do
+      expect(described_class.get_for_home_page(sort_by: 'title_asc').map(&:title))
+        .to eq(['Track 2', 'Track 10'])
+      expect(described_class.get_for_home_page(sort_by: 'title_desc').map(&:title))
+        .to eq(['Track 10', 'Track 2'])
+    end
+  end
+
+  describe '#get_for_home_page with equal titles' do
     let(:collection) { create :collection, :published }
     let!(:same_titles) do
       Array.new(2) do
@@ -434,12 +455,10 @@ RSpec.describe Transcript, type: :model do
       end
     end
 
-    # Equal titles must still have one order, or page two can repeat page one.
     it 'breaks ties on the id', :aggregate_failures do
-      ids = same_titles.map(&:id)
-      ordered = described_class.title_ordered_rows(described_class.where(id: ids.reverse), 'title_asc')
-
-      expect(ordered.map(&:id)).to eq(ids)
+      ids = same_titles.map(&:id).sort
+      expect(described_class.get_for_home_page(sort_by: 'title_asc').map(&:id)).to eq(ids)
+      expect(described_class.get_for_home_page(sort_by: 'title_desc').map(&:id)).to eq(ids.reverse)
     end
   end
 
@@ -572,12 +591,11 @@ RSpec.describe Transcript, type: :model do
   end
 
   describe '.sort_string' do
-    it 'returns correct sort string for title_asc' do
-      expect(described_class.sort_string('title_asc')).to eq('transcripts.title asc, transcripts.id asc')
-    end
-
-    it 'returns correct sort string for title_desc' do
-      expect(described_class.sort_string('title_desc')).to eq('transcripts.title desc, transcripts.id desc')
+    it 'orders titles naturally in both directions', :aggregate_failures do
+      expect(described_class.sort_string('title_asc'))
+        .to include('regexp_matches', 'asc, transcripts.id asc')
+      expect(described_class.sort_string('title_desc'))
+        .to include('regexp_matches', 'desc, transcripts.id desc')
     end
 
     it 'returns correct sort string for percent_completed_desc' do
