@@ -189,6 +189,7 @@ group :development do
   gem 'ed25519', '~> 1.2'
 
   gem 'brakeman', '~> 8.0'
+  gem 'bundler-audit', '~> 0.9', require: false
   gem 'dotenv-rails', '~> 2.7.1'
   gem 'letter_opener', '~> 1.7.0'
 end
