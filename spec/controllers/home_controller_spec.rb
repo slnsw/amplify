@@ -85,6 +85,16 @@ RSpec.describe HomeController, type: :controller do
         .with(hash_including(page: 2, seed: given_seed))
     end
 
+    it 'restarts from page one when the continuation seed has expired', :aggregate_failures do
+      allow(Transcript).to receive(:issued_home_page_seed?).and_return(false)
+
+      get :index, params: { page: 2, seed: 'c' * 40 }
+
+      expect(assigns(:continuation_expired)).to be(true)
+      expect(TranscriptService).to have_received(:home_page_listing)
+        .with(hash_including(page: 1, seed: generated_seed))
+    end
+
     it 'rejects a seed it never issued' do
       allow(Transcript).to receive(:issued_home_page_seed?).and_return(false)
 

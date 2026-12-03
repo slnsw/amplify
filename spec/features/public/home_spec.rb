@@ -106,7 +106,7 @@ RSpec.feature 'Home page', :js do
       transcript_attributes: { title: 'Alpha transcript' },
       extra_transcripts: [{ title: 'Zulu transcript' }]
     )
-    allow(Transcript).to receive(:home_page_size).and_return(1)
+    allow(Transcript).to receive_messages(home_page_size: 1, issued_home_page_seed?: true)
 
     visit root_path(page: 2, seed: 'abc')
 

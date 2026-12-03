@@ -763,7 +763,6 @@ RSpec.describe Transcript, type: :model do
 
     before { allow(described_class).to receive(:home_page_seed).and_return('fixed-seed') }
 
-    let(:transcript) { create(:transcript, publish: 0) }
     let(:cache_key) { described_class.home_page_cache_key({ seed: 'fixed-seed', page: 1 }) }
 
     it 'is cached with the parameters as part of the key', :aggregate_failures do
@@ -780,30 +779,34 @@ RSpec.describe Transcript, type: :model do
     end
 
     it 'is cleared when a transcript is published', :aggregate_failures do
+      record = create(:transcript, publish: 0)
       described_class.get_for_home_page({})
 
-      expect { transcript.publish! }.not_to raise_error
+      expect { record.publish! }.not_to raise_error
       expect(Rails.cache.exist?(cache_key)).to be(false)
     end
 
     it 'is cleared when a transcript is destroyed', :aggregate_failures do
+      record = create(:transcript, publish: 0)
       described_class.get_for_home_page({})
 
-      expect { transcript.destroy! }.not_to raise_error
+      expect { record.destroy! }.not_to raise_error
       expect(Rails.cache.exist?(cache_key)).to be(false)
     end
 
     it 'is cleared when the transcript collection is unpublished', :aggregate_failures do
+      record = create(:transcript, publish: 0)
       described_class.get_for_home_page({})
 
-      expect { transcript.collection.unpublish! }.not_to raise_error
+      expect { record.collection.unpublish! }.not_to raise_error
       expect(Rails.cache.exist?(cache_key)).to be(false)
     end
 
     it 'is cleared when the collection institution is hidden', :aggregate_failures do
+      record = create(:transcript, publish: 0)
       described_class.get_for_home_page({})
 
-      expect { transcript.collection.institution.update!(hidden: true) }.not_to raise_error
+      expect { record.collection.institution.update!(hidden: true) }.not_to raise_error
       expect(Rails.cache.exist?(cache_key)).to be(false)
     end
 
@@ -837,6 +840,7 @@ RSpec.describe Transcript, type: :model do
     # open, so clearing there would let a concurrent request cache the pre-commit rows
     # for the whole 15-minute lifetime. The update path is what the CMS uses.
     it 'is cleared only once the enclosing transaction commits', :aggregate_failures do
+      record = create(:transcript, publish: 0)
       cleared = false
       allow(Rails.cache).to receive(:delete_matched).and_wrap_original do |original, *args|
         cleared = true
@@ -845,7 +849,7 @@ RSpec.describe Transcript, type: :model do
       described_class.get_for_home_page({})
 
       ActiveRecord::Base.transaction do
-        transcript.update(publish: 1)
+        record.update(publish: 1)
         expect(cleared).to be(false)
       end
 

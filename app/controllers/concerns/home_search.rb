@@ -35,17 +35,25 @@ module HomeSearch
   # into `@build_params` when a controller has already set it, because
   # `InstitutionsController#load_institutions` injects the slug there.
   def home_page_params
-    @home_page_params ||= (@build_params || build_params).to_h.symbolize_keys.merge(
-      seed: home_page_seed_param,
-      page: Transcript.home_page_number(params)
-    )
+    @home_page_params ||= begin
+      seed = home_page_seed_param
+      page = continuation_expired? ? 1 : Transcript.home_page_number(params)
+      (@build_params || build_params).to_h.symbolize_keys.merge(seed: seed, page: page)
+    end
   end
 
-  # Only a seed this application issued continues a listing; anything else starts
-  # a fresh window rather than minting a cache entry per arbitrary string.
+  # A seed this application never issued restarts the listing rather than
+  # continuing it: appending page N of a different shuffle would repeat or skip.
   def home_page_seed_param
-    given = params[:seed].to_s
-    Transcript.issued_home_page_seed?(given) ? given : Transcript.home_page_seed
+    requested = params[:seed].to_s
+    return requested if requested.present? && Transcript.issued_home_page_seed?(requested)
+
+    @continuation_expired = true if requested.present?
+    Transcript.home_page_seed
+  end
+
+  def continuation_expired?
+    @continuation_expired == true
   end
 
   def home_page_listing
@@ -56,6 +64,7 @@ module HomeSearch
   # reads is assigned in one place.
   def assign_home_page_listing
     @build_params = home_page_params
+    @continuation_expired = continuation_expired?
     @transcripts = home_page_listing[:items]
     @more = home_page_listing[:more]
     @page = @build_params[:page]

@@ -1,3 +1,9 @@
+<% if @continuation_expired %>
+// The seed outlived the windows this application issued, so this page cannot
+// continue the listing. Reload and start a fresh one rather than appending a
+// different shuffle onto what the visitor is reading.
+window.location.reload();
+<% else %>
 var list = document.querySelector('.transcript_results__list');
 var previous = list ? list.children.length : 0;
 $(list).append("<%= j render(partial: 'home/transcript_items', locals: { transcripts: @transcripts }) %>");
@@ -10,3 +16,4 @@ if (buttonFocused) {
   var $target = firstNew ? $(firstNew) : $('.transcript_results').attr('tabindex', '-1');
   $target.trigger('focus');
 }
+<% end %>
