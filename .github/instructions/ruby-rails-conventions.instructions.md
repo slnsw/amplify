@@ -9,7 +9,7 @@ description: "Ruby and Rails conventions for Amplify — service objects, Pundit
 
 - Start every Ruby file with `# frozen_string_literal: true`.
 - Put business logic in service objects under `app/services/` rather than in fat models or controllers.
-- Authorize with Pundit. Policies live in `app/policies/`, and controllers call `authorize` before a mutation — `controllers.instructions.md` carries the controller half of that rule in full.
+- Authorize with Pundit. Policies live in `app/policies/`, and controllers must call `authorize` before a mutation — `controllers.instructions.md` carries the controller half of that rule in full, including the actions that currently do not comply.
 - Use Draper decorators in `app/decorators/` for view and presentation logic.
 - Auditable models declare `has_paper_trail`.
 - CarrierWave uploaders live in `app/uploaders/` — `AudioUploader`, `ImageUploader`, `CmsImageUploader` and `TranscriptUploader`.
