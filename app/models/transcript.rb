@@ -205,6 +205,9 @@ class Transcript < ApplicationRecord
   # The token every entry key embeds. Not an entry itself: nothing reads it with a TTL.
   HOME_PAGE_CACHE_VERSION_KEY = "#{HOME_PAGE_CACHE_PREFIX}:version".freeze
 
+  # What keys are built from before anything has ever been invalidated.
+  HOME_PAGE_CACHE_DEFAULT_VERSION = '0'
+
   # One window for both the cache entry and the ordering seed, so the order a
   # visitor pages through is the order that was cached for them.
   HOME_PAGE_CACHE_TTL = 15.minutes
@@ -218,23 +221,28 @@ class Transcript < ApplicationRecord
   end
 
   def self.home_page_cache_version
-    Rails.cache.read(HOME_PAGE_CACHE_VERSION_KEY).to_i
+    Rails.cache.read(HOME_PAGE_CACHE_VERSION_KEY) || HOME_PAGE_CACHE_DEFAULT_VERSION
   end
 
-  # Invalidate by moving every key forward rather than by deleting entries.
+  # Invalidate by moving every key forward rather than by deleting entries:
   # `delete_matched` is a SCAN over the whole keyspace, and publish, unpublish and
-  # destroy each issued one, so a bulk publish issued a scan per record; the
+  # destroy each issued one, so a bulk publish issued a scan per record. The
   # superseded entries are left to expire on HOME_PAGE_CACHE_TTL.
   #
-  # Two bumps racing can both read the same token and write the same successor,
-  # losing one of them. That is harmless: a key built from the old token is stale
-  # either way, and the token they both wrote was never in use.
+  # The token is minted, never derived from anything already stored. Reading the
+  # token and writing back a successor is not atomic, and a writer that read before
+  # another invalidation landed would put the older token back afterwards — making
+  # the entries cached under it reachable again. A minted token was never in force
+  # before this call, so nothing can be cached under it.
   #
-  # The token itself never expires. Were it to lapse back to 0 while entries from
-  # that token were still cached, they would name live keys again; unbounded, it
-  # only ever moves forward.
+  # Written through `Rails.cache.write` rather than a store-specific primitive, and
+  # without an expiry: a store that serialises its values - redis_cache_store does -
+  # cannot read back a value written by something that bypasses that, and a token
+  # that lapsed would name entries cached before the first invalidation.
   def self.clear_home_page_cache
-    Rails.cache.write(HOME_PAGE_CACHE_VERSION_KEY, home_page_cache_version + 1, expires_in: nil)
+    token = SecureRandom.hex(8)
+    Rails.cache.write(HOME_PAGE_CACHE_VERSION_KEY, token, expires_in: nil)
+    token
   end
 
   def self.build_base_query_for_home_page

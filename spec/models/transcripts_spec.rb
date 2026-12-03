@@ -833,15 +833,39 @@ RSpec.describe Transcript, type: :model do
       expect(Rails.cache).not_to have_received(:delete_matched)
     end
 
-    # A token that lapsed back to 0 could name an entry still cached under that token,
-    # so the store's default expiry must not apply to it.
-    it 'writes the token with no expiry of its own' do
-      allow(Rails.cache).to receive(:write).and_call_original
+    # A writer that read the token before another invalidation landed would, on
+    # writing back what it read, put an older token in place — and the entries cached
+    # under it would be reachable again. The token must never be derived from a read.
+    it 'mints a fresh token whatever a caller has already read' do
+      stale = described_class.clear_home_page_cache
+      allow(Rails.cache).to receive(:read).and_return(stale)
 
-      described_class.clear_home_page_cache
+      expect(described_class.clear_home_page_cache).not_to eq(stale)
+    end
 
-      expect(Rails.cache).to have_received(:write)
-        .with(described_class::HOME_PAGE_CACHE_VERSION_KEY, 1, expires_in: nil)
+    # Production caches through redis_cache_store, which serialises what it stores.
+    # A token written by anything that does not go through that serialisation - a raw
+    # `increment`, say - reads back as nothing, which leaves every key on the default
+    # token and makes invalidation a silent no-op while MemoryStore looks healthy.
+    describe 'through the Redis store production uses' do
+      let(:redis) { Redis.new(url: ENV.fetch('REDIS_URL', 'redis://localhost:6379/15')) }
+
+      around do |example|
+        previous = Rails.cache
+        Rails.cache = ActiveSupport::Cache::RedisCacheStore.new(url: redis.id, expires_in: 1.minute)
+        example.run
+      ensure
+        Rails.cache = previous
+        redis.flushdb
+      end
+
+      # The store is given a default expiry on purpose: the token must not inherit it.
+      it 'round trips the token, unexpired, through its serialisation', :aggregate_failures do
+        token = described_class.clear_home_page_cache
+
+        expect(described_class.home_page_cache_version).to eq(token)
+        expect(redis.ttl(described_class::HOME_PAGE_CACHE_VERSION_KEY)).to eq(-1)
+      end
     end
 
     it 'is cleared when a transcript is published', :aggregate_failures do
