@@ -31,6 +31,10 @@ Do not resize the browser inside a spec. The window size is a driver argument (`
 
 After a Chrome update the first `:js` run can crash inside the old chromedriver while Selenium Manager fetches the matching one. Re-run once before investigating.
 
+`page.driver.browser` launches the browser as a side effect, so it must not be used to ask whether one started. A skipped example never opened one, and reading the log through `driver.browser` turns the skip into a failure on a runner without a browser; `spec/support/features/javascript_errors.rb#browser_started?` checks `driver.instance_variable_get(:@browser).nil?` instead, and `spec/staging/read_only_guard.rb:124` does the same.
+
+A page object must not wait for a row when "no rows" is a valid answer: `page.find(TRANSCRIPT_TITLES)` in `InstitutionPage#apply_filters` reported a correctly empty filter result as "the filtered page has not loaded", because `find` waits for a match that will never arrive. The method waits for the new document instead, and `spec/support/page_objects/institution_page.rb` carries the comment.
+
 ## Assertions
 
 Assert by reloading, not by reading the database. A spec that queries `TranscriptEdit.last` proves the model works, not the journey — reload the record or the page and assert on that.
@@ -38,6 +42,8 @@ Assert by reloading, not by reading the database. A spec that queries `Transcrip
 Controller specs do not render views by default, so add `render_views` inside the `describe` when you assert on response body HTML; `spec/controllers/home_controller_spec.rb` and `spec/controllers/admin/cms/collections_controller_spec.rb` are where it is used today.
 
 Use `fixture_file_upload`, not `File.open`, for file params: an `IO` left open leaks a file descriptor for the rest of the process. `spec/controllers/admin/cms/transcripts_controller_spec.rb` still passes three `File.open` handles and is not precedent.
+
+A persistence assertion is vacuous when the value it asserts is the one the record already holds. `user_roles.transcribing_role` defaults to `registered_user` (`db/schema.rb`), so a spec that saves `registered_user` and then reloads and asserts it passes whether or not the update ran. Read the starting value first, change it to the other member of the enum — `admin`, per `app/models/user_role.rb` — and assert that; the admin profile update in `app/controllers/admin/profiles_controller.rb` is where the trap sits.
 
 ## Factories and test data
 
@@ -58,6 +64,26 @@ Jobs run inline only for examples tagged `sidekiq: true`, which `spec/support/si
 `.rspec` requires `rails_helper` for *every* spec file, including `spec/staging`, so those runs boot Rails and need a local `amplify_test` database even though they drive a remote host. Do not restructure `.rspec` to avoid that boot.
 
 `spec/spec_helper.rb` sets `DISABLE_BOOTSNAP_COMPILE_CACHE` because Ruby 3.4.13, SimpleCov and bootsnap's iseq cache raise `should not compile with coverage`. Do not "fix" that by disabling bootsnap entirely; on a branch cut before that line existed, export `DISABLE_BOOTSNAP=1` instead.
+
+Devise's test helpers are included per type in `spec/support/devise.rb` — `Devise::Test::ControllerHelpers` for controller specs and `Devise::Test::IntegrationHelpers` for feature specs — so sign in through `sign_in` rather than stubbing `current_user`.
+
+SimpleCov writes `coverage/index.html` (`SimpleCov.start 'rails'` in `spec/spec_helper.rb`), and `spec/examples.txt` is the status file `--only-failures` reads; `docs/testing.md` maps both (`grep -n 'Coverage' docs/testing.md`).
+
+The suite never reaches Azure: `spec/support/azures.rb` stubs it, and the inventory of what the stand-in covers is in `docs/testing.md` (`grep -n 'Azure Speech-to-Text' docs/testing.md`).
+
+## Probes, races and reproducing a failure
+
+To prove a race is real, delay the thing it races rather than looping the spec. Add `sleep 1` to the controller action or endpoint under test and watch the old code fail; a race that passes without the delay has not been shown to exist. That `sleep` goes in the code under test and comes straight back out — the ban in **Browser and timing** is on sleeping inside an example.
+
+A `git worktree` checkout of this repository needs its own copy of the untracked config — `config/database.yml`, `config/application.yml` and `.env` — and its own `.tool-versions`, or the suite dies in ExecJS with `No version is set for command node` before any example runs. `git ls-files config/database.yml config/application.yml .env` prints nothing, which is why the copy is needed; copy them rather than debugging the failure.
+
+A passing re-run is not proof a flake is fixed. Reproduce the CI condition instead: `bundle exec rspec --seed <the seed CI printed>`, and where ids are involved reset the sequence (`ALTER SEQUENCE <table>_id_seq RESTART WITH 1`) so the test database looks freshly created. `session-efficiency.instructions.md` carries the seed rule and its reason; the sequence reset is the part that rule does not cover.
+
+A new spec file reshuffles the random order, so a latent order dependency can appear in CI while the file passes locally. When exactly one unrelated example fails, suspect shared state — status rows, sequences, class-level caches — before dismissing it as a flake.
+
+A synthetic example group registers itself with `RSpec.world`. `RSpec::Core::ExampleGroup.describe` inside an example adds a group that stays for the rest of the process, so the example set and the totals then depend on whether that spec ran. Delete it from `RSpec.world.example_groups` and from `filtered_examples`, and reset `@example_count`. The run's filters apply to it too, which leaves its example unrun with a `nil` status — reading as "the hook never fired" — so add it to `filtered_examples` before running it.
+
+`after` hooks run in reverse registration order, so a probe registered in an earlier-loaded support file runs *after* the hook it means to observe — and can report "no browser started" while that hook is starting one. `spec/rails_helper.rb` requires `spec/support/**/*.rb` in sorted order and the `:js` hook is registered in `spec/support/features/javascript_errors.rb`, so a probe in a file that sorts after it, such as `spec/support/zz_probe.rb`, measures before that hook fires; measuring in the spec itself is the alternative.
 
 ## Continuous integration
 

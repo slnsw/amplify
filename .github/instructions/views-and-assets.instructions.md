@@ -41,6 +41,10 @@ The helper modules still carry presentation code and are not precedent: `app/hel
 
 `AdminRichText` (`spec/support/page_objects/admin/rich_text.rb`) is the shape to copy. `stored_text` parses the textarea value with `Nokogiri::HTML.fragment`, joins its text nodes with a space and collapses whitespace, which is what a line break between blocks reads as; `plain_text` collapses whitespace on the typed value only, because that one is text rather than markup; and `wait_for_note_sync` polls inside `synchronize`, because the change events trail the last keystroke. It does not use `CGI.unescapeHTML`, and an unescape or a regex is the wrong tool here: unescaping leaves the markup in place, so a typed `&lt;p&gt;` and a real paragraph become indistinguishable, and a pattern match mangles the one into the other.
 
+## A zero-argument IIFE has its own `arguments`
+
+`gulp/js/utilities.js` defines the `UTIL` namespace inside `(function () { … })()`, and `gulp/js/analytics.js` opens the same way, while the jQuery plugins alongside them take `$` as a parameter. Inside a zero-argument IIFE, `arguments` is that IIFE's own empty argument list and not the enclosing function's, so a lookup that reads `arguments[0]` there gets `undefined` however the outer function was called — pass the value in as a named parameter instead. `node -e '(function(){ console.log(arguments.length) })("x")'` prints `0`, which is the proof; `grep -rn '^(function' gulp/js --include=*.js` is the inventory, and nothing under `gulp/js/vendor/` is precedent.
+
 ## Never build a CSS selector from user text
 
 A collection title can hold a quote, a backslash or a CSS metacharacter, and interpolating it into `input[value='…']` ends the string early or matches another box. Compare `value` in a loop instead, and raise with the text in the message when nothing matches. `InstitutionPage#filter_by_collection` (`spec/support/page_objects/institution_page.rb`) runs `querySelectorAll` inside `execute_script`, compares each `boxes[i].value` against the argument passed to the script, and raises `Capybara::ElementNotFound` naming the title.

@@ -31,6 +31,10 @@ Two conventions here cost this repository time before they were written down:
 - **`exec_query` uses positional `$1, $2` placeholders** with `ActiveRecord::Relation::QueryAttribute` typed binds — named `:symbol` placeholders are not supported
 - **Integer ID params from user input**: validate with `/\A\d+\z/` before binding — `.to_i` silently coerces `"abc"` to `0` and `"1 OR 1=1"` to `1`, producing wrong filters; use `param.to_s.match?(/\A\d+\z/)` as the guard and skip the condition on invalid input
 
+## CSV reports: the header list and the row list are parallel
+
+`Reports::UserContributions#to_csv` builds the header row from `headers` and each data row from a positional array, both in `app/services/reports/user_contributions.rb`. Nothing couples the two lists, so a column added to one and not the other silently shifts every value after it. The order is `User ID, Name, Edits, Lines, Transcripts, Collections, Institutions, Time Spent (s)`, so `edit_count` precedes `line_count`; `spec/services/reports/user_contributions_spec.rb` pins that pair by giving one transcript two edits on one line, which makes a swap fail. `grep -n -A14 'def to_csv\|def headers' app/services/reports/user_contributions.rb` prints both lists.
+
 ## Prose and comments
 
 Prose written in a comment, a doc, a commit body or a pull request description follows `writing-prose.instructions.md` — one paragraph per line, never a sentence wrapped across two.

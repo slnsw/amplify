@@ -1,5 +1,5 @@
 ---
-description: "Use when running the security scan, addressing a CVE, or auditing Ruby/Rails/PostgreSQL and major gems for end-of-life — the commands, the minimum-patch upgrade rule, and the configuration-level findings that recur."
+description: "Use when running the security scan, addressing a CVE, or auditing Ruby/Rails/PostgreSQL and major gems for end-of-life — the commands, the CodeQL escaping rule, the minimum-patch upgrade rule, and the configuration-level findings that recur."
 ---
 
 # Security and dependency vulnerabilities
@@ -14,7 +14,9 @@ description: "Use when running the security scan, addressing a CVE, or auditing 
 | `bundle exec bundler-audit check --update` | `Gemfile.lock` against ruby-advisory-db | `No vulnerabilities found` |
 | `npm audit --omit=dev` | `package-lock.json`, production dependencies | `found 0 vulnerabilities` |
 
-Those are the local scans, and they are not the whole set. The always-loaded instructions say CodeQL runs on this repository and reviews changed lines, but no workflow file here configures it (`ls .github/workflows/` lists only `rspec.yml`), so how it is enabled cannot be read from this checkout — default setup is a repository setting rather than a file, and this file does not assert that it is on. Where CodeQL does run, its findings surface on the pull request, as review comments and check runs, rather than in a terminal, and the escaping rule it enforces (`rb/incomplete-sanitization`) is in the always-loaded instructions. `bundle audit check --update` is the same command as the `bundle exec` form above, reached through Bundler's subcommand lookup; either works, and this file names one so a reader does not have to decide.
+Those are the local scans, and they are not the whole set. CodeQL runs on this repository and reviews changed lines, but no workflow file here configures it (`ls .github/workflows/` lists only `rspec.yml`), so how it is enabled cannot be read from this checkout — default setup is a repository setting rather than a file, and this file does not assert that it is on. Where it does run, its findings surface on the pull request, as review comments and check runs, rather than in a terminal. `bundle audit check --update` is the same command as the `bundle exec` form above, reached through Bundler's subcommand lookup; either works, and this file names one so a reader does not have to decide.
+
+The CodeQL rule that matters most here is `rb/incomplete-sanitization`, and it fails the check rather than warning: any `gsub`/`tr` that escapes for a format — markdown tables, HTML, CSV — must escape the escape character first, so the backslash pass runs before the pass for the delimiter it would otherwise introduce. No site in `app/` or `lib/` does format escaping today, so this is a rule for the next one rather than a description of existing code, and `grep -rnE 'gsub|\.tr\(' app/ lib/` is the list to read before adding to it.
 
 `brakeman` is in the `development` group in the `Gemfile` and **there is no `bin/brakeman`**, so it only runs through bundler. `--no-pager` is not decoration: paging is Brakeman's default for terminal output, and a pager waits for input that an agent session never sends. It is skipped automatically when `CI` is set, which is the one case where leaving the flag off happens to work.
 
