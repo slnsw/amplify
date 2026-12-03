@@ -198,6 +198,7 @@ RSpec.describe Transcript, type: :model do
       expect(described_class.home_page_number(page: '-3')).to eq(1)
       expect(described_class.home_page_number(page: 'abc')).to eq(1)
       expect(described_class.home_page_number(page: { evil: 'x' })).to eq(1)
+      expect(described_class.home_page_number(page: '9' * 20)).to eq(described_class::HOME_PAGE_MAX)
     end
   end
 
@@ -270,6 +271,29 @@ RSpec.describe Transcript, type: :model do
       it 'applies the offset to the in-memory title sort', :aggregate_failures do
         expect(described_class.get_for_home_page(sort_by: 'title_asc', page: 1).map(&:title)).to eq(%w[A])
         expect(described_class.get_for_home_page(sort_by: 'title_asc', page: 2).map(&:title)).to eq(%w[B])
+      end
+
+      # A huge page must read as "past the end", not raise from Array#slice.
+      it 'returns nothing for an enormous page number' do
+        expect(described_class.get_for_home_page(sort_by: 'title_asc', page: '9' * 20)).to eq([])
+      end
+    end
+
+    # The theme filter used to join taggings, emitting one row per matching tag,
+    # so a transcript with two selected themes filled two pages.
+    context 'when a collection matches more than one selected theme' do
+      before do
+        collection.theme_list = 'first, second'
+        collection.save!
+        allow(described_class).to receive(:home_page_size).and_return(1)
+      end
+
+      it 'does not repeat a transcript across pages', :aggregate_failures do
+        first  = described_class.get_for_home_page(themes: %w[first second], sort_by: 'title_asc', page: 1)
+        second = described_class.get_for_home_page(themes: %w[first second], sort_by: 'title_asc', page: 2)
+
+        expect(first.map(&:id)).not_to be_empty
+        expect(first.map(&:id) & second.map(&:id)).to be_empty
       end
     end
   end

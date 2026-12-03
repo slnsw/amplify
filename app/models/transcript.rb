@@ -176,7 +176,7 @@ class Transcript < ApplicationRecord
   end
 
   def self.home_page_number(params)
-    [params[:page].to_s.to_i, 1].max
+    params[:page].to_s.to_i.clamp(1, HOME_PAGE_MAX)
   end
 
   # One page of the listing and whether another exists, cached together so the
@@ -201,6 +201,9 @@ class Transcript < ApplicationRecord
   # visitor pages through is the order that was cached for them.
   HOME_PAGE_CACHE_TTL = 15.minutes
   HOME_PAGE_DEFAULT_SIZE = 48
+  # Bounds a page number from the query string: beyond this the offset is past
+  # anything the listing holds, and a huge value overflows Array#slice.
+  HOME_PAGE_MAX = 10_000
 
   def self.home_page_cache_key(params)
     "#{HOME_PAGE_CACHE_PREFIX}:#{Digest::SHA1.hexdigest(params.to_s)}"
@@ -242,10 +245,16 @@ class Transcript < ApplicationRecord
     query
   end
 
+  # `EXISTS` rather than a join: a collection tagged with two of the selected
+  # themes used to emit one row per matching tag, so LIMIT/OFFSET counted the
+  # same transcript twice and a page could hold fewer items than it promised.
   def self.apply_theme_filter(query, themes)
-    query.joins(
-      'inner join taggings on taggings.taggable_id = collections.id inner join tags on tags.id =  taggings.tag_id'
-    ).where(tags: { name: themes })
+    query.where(
+      'EXISTS (SELECT 1 FROM taggings INNER JOIN tags ON tags.id = taggings.tag_id ' \
+      "WHERE taggings.taggable_type = 'Collection' AND taggings.taggable_id = collections.id " \
+      'AND taggings.context = :context AND tags.name IN (:themes))',
+      { context: 'themes', themes: themes }
+    )
   end
 
   def self.apply_search_filter(query, search_term)

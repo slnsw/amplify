@@ -68,6 +68,22 @@ RSpec.feature 'Home page', :js do
     expect(page).to have_css('.transcript_item__title', count: 2)
   end
 
+  # Keyboard users must not lose their place when the focused button is replaced.
+  scenario 'moves focus into the appended transcripts', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    HomePage.new.visit_path
+
+    page.execute_script("document.querySelector('[data-load-more]').focus();")
+    page.execute_script("document.querySelector('[data-load-more]').click();")
+
+    expect(page).to have_css('.transcript_item__title', count: 2)
+    expect(page.evaluate_script('document.activeElement.className')).to include('transcript_item')
+  end
+
   # Without JavaScript the button is an ordinary link, so page two has to render
   # from the server rather than depend on the append script.
   scenario 'serves page two on the server for a visitor without JavaScript', :aggregate_failures, js: false do

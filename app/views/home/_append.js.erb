@@ -1,4 +1,12 @@
-<% if @transcripts.any? %>
-  $('.transcript_results__list').append("<%= j render(partial: 'home/transcript_items', locals: { transcripts: @transcripts }) %>");
-<% end %>
+var list = document.querySelector('.transcript_results__list');
+var previous = list ? list.children.length : 0;
+$(list).append("<%= j render(partial: 'home/transcript_items', locals: { transcripts: @transcripts }) %>");
+// Replacing the button removes the focused element, so a keyboard user would
+// lose their place. Move focus to the first row that was just appended.
+var buttonFocused = document.activeElement === document.querySelector('[data-load-more]');
 $('#load-more').replaceWith("<%= j render(partial: 'home/load_more') %>");
+if (buttonFocused) {
+  var firstNew = list && list.children[previous];
+  var $target = firstNew ? $(firstNew) : $('.transcript_results').attr('tabindex', '-1');
+  $target.trigger('focus');
+}
