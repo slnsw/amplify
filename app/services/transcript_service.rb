@@ -6,6 +6,10 @@ class TranscriptService
     Transcript.get_for_home_page(params)
   end
 
+  def self.home_page_listing(params)
+    Transcript.home_page_listing(params)
+  end
+
   def initialize(transcript)
     @transcript = transcript
   end

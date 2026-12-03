@@ -170,13 +170,28 @@ class Transcript < ApplicationRecord
   end
 
   def self.get_for_home_page(params)
-    Rails.cache.fetch(home_page_cache_key(params), expires_in: HOME_PAGE_CACHE_TTL) do
-      sort = params[:sort_by].to_s
-      query = build_base_query_for_home_page
-      query = apply_filters_to_query(query, params)
-      # `.to_a` because a relation marshals as SQL, not as rows: caching one would
-      # re-run the query - and the random order - on every cache hit.
-      apply_sorting_to_query(query, sort, params).to_a
+    home_page_listing(params)[:items]
+  end
+
+  def self.home_page_more?(params)
+    home_page_listing(params)[:more]
+  end
+
+  def self.home_page_number(params)
+    [params[:page].to_i, 1].max
+  end
+
+  # One page of the listing and whether another exists, cached together so the
+  # "Load more" button cannot disagree with the rows the visitor was served.
+  def self.home_page_listing(params)
+    seed = params[:seed].presence || home_page_seed
+    page = home_page_number(params)
+    key = home_page_cache_key(params.merge(seed: seed, page: page))
+
+    Rails.cache.fetch(key, expires_in: HOME_PAGE_CACHE_TTL) do
+      query = apply_filters_to_query(build_base_query_for_home_page, params)
+      items, more = home_page_page(query, params[:sort_by].to_s, params, page: page, seed: seed)
+      { items: items, more: more }
     end
   end
 
@@ -242,16 +257,29 @@ class Transcript < ApplicationRecord
     )
   end
 
-  def self.apply_sorting_to_query(query, sort, params)
+  # Asking for one row beyond the page answers "is there another page" without a
+  # second query. The title sorts run in Ruby over every row, so they slice there
+  # instead, and `.to_a` keeps a relation out of the cache: it would marshal as SQL.
+  def self.home_page_page(query, sort, params, page:, seed:)
+    offset = (page - 1) * home_page_size
+
     if sort.match(/title/i)
-      arr = query.sort_by { |e| e.title.gsub(/\d+/) { |num| "#{num.length} #{num}" } }
-      ordered = sort == 'title_asc' ? arr : arr.reverse
-      ordered.first(home_page_size)
+      ordered = title_ordered_rows(query, sort)
+      [ordered.slice(offset, home_page_size) || [], ordered.size > offset + home_page_size]
     else
       order = sort_string(params[:sort_by])
-      # nil order means random, which the database can do without loading every row
-      order ? query.order(order).limit(home_page_size) : randomize_list(query)
+      rows = if order
+               query.order(order).offset(offset).limit(home_page_size + 1).to_a
+             else
+               randomize_list(query, seed: seed, offset: offset, limit: home_page_size + 1).to_a
+             end
+      [rows.first(home_page_size), rows.size > home_page_size]
     end
+  end
+
+  def self.title_ordered_rows(query, sort)
+    arr = query.sort_by { |e| e.title.gsub(/\d+/) { |num| "#{num.length} #{num}" } }
+    sort == 'title_asc' ? arr : arr.reverse
   end
 
   def self.randomize_list(query, seed: home_page_seed, offset: 0, limit: home_page_size)

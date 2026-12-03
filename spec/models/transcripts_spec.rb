@@ -191,6 +191,15 @@ RSpec.describe Transcript, type: :model do
     end
   end
 
+  describe '.home_page_number' do
+    it 'treats a missing, zero or nonsense page as the first', :aggregate_failures do
+      expect(described_class.home_page_number({})).to eq(1)
+      expect(described_class.home_page_number(page: '0')).to eq(1)
+      expect(described_class.home_page_number(page: '-3')).to eq(1)
+      expect(described_class.home_page_number(page: 'abc')).to eq(1)
+    end
+  end
+
   describe '#get_for_home_page' do
     let(:collection) { create :collection, :published }
     let(:params) do
@@ -226,9 +235,8 @@ RSpec.describe Transcript, type: :model do
       end
     end
 
-    # The homepage renders one page of items and nothing paginates it further, so
-    # the query itself has to stop at the configured size. Without this the restored
-    # homepage renders every published transcript on an uncached visit.
+    # The query stops at one page so an uncached visit does not render every
+    # published transcript; `home_page_listing` says whether another page exists.
     context 'when more transcripts match than one page holds' do
       let!(:sort_by) { 'title_asc' }
 
@@ -236,6 +244,31 @@ RSpec.describe Transcript, type: :model do
 
       it 'returns one page of them' do
         expect(described_class.get_for_home_page(params).size).to eq(1)
+      end
+    end
+
+    context 'when paging' do
+      before { allow(described_class).to receive(:home_page_size).and_return(1) }
+
+      it 'does not repeat an item across pages of one seed' do
+        first  = described_class.get_for_home_page(sort_by: '', seed: 'abc', page: 1).map(&:id)
+        second = described_class.get_for_home_page(sort_by: '', seed: 'abc', page: 2).map(&:id)
+
+        expect(first & second).to be_empty
+      end
+
+      it 'reports more on page one and none on the last page', :aggregate_failures do
+        expect(described_class.home_page_more?(sort_by: '', seed: 'abc', page: 1)).to be(true)
+        expect(described_class.home_page_more?(sort_by: '', seed: 'abc', page: 2)).to be(false)
+      end
+
+      it 'returns nothing for a page past the end' do
+        expect(described_class.get_for_home_page(sort_by: '', seed: 'abc', page: 99)).to be_empty
+      end
+
+      it 'applies the offset to the in-memory title sort', :aggregate_failures do
+        expect(described_class.get_for_home_page(sort_by: 'title_asc', page: 1).map(&:title)).to eq(%w[A])
+        expect(described_class.get_for_home_page(sort_by: 'title_asc', page: 2).map(&:title)).to eq(%w[B])
       end
     end
   end
@@ -361,7 +394,7 @@ RSpec.describe Transcript, type: :model do
   end
 
   describe '.home_page_seed' do
-    it 'is stable within one cache window and changes in the next' do
+    it 'is stable within one cache window and changes in the next', :aggregate_failures do
       time = Time.zone.parse('2026-12-03 10:00:00')
 
       expect(described_class.home_page_seed(time)).to eq(described_class.home_page_seed(time + 14.minutes))
@@ -370,11 +403,11 @@ RSpec.describe Transcript, type: :model do
   end
 
   describe '.seeded_random_order' do
-    it 'gives one order per seed and a different order for another seed' do
-      expect(described_class.seeded_random_order('abc').to_s)
-        .to eq(described_class.seeded_random_order('abc').to_s)
-      expect(described_class.seeded_random_order('abc').to_s)
-        .not_to eq(described_class.seeded_random_order('def').to_s)
+    it 'gives one order per seed and a different order for another seed', :aggregate_failures do
+      orders = %w[abc abc def].map { |seed| described_class.seeded_random_order(seed).to_s }
+
+      expect(orders[0]).to eq(orders[1])
+      expect(orders[0]).not_to eq(orders[2])
     end
   end
 
@@ -636,14 +669,22 @@ RSpec.describe Transcript, type: :model do
       Rails.cache = previous
     end
 
+    before { allow(described_class).to receive(:home_page_seed).and_return('fixed-seed') }
+
     let(:transcript) { create(:transcript, publish: 0) }
-    let(:cache_key) { described_class.home_page_cache_key({}) }
+    let(:cache_key) { described_class.home_page_cache_key({ seed: 'fixed-seed', page: 1 }) }
 
     it 'is cached with the parameters as part of the key', :aggregate_failures do
       described_class.get_for_home_page({})
 
       expect(Rails.cache.exist?(cache_key)).to be(true)
-      expect(described_class.home_page_cache_key({ sort_by: 'title_asc' })).not_to eq(cache_key)
+      expect(described_class.home_page_cache_key({ sort_by: 'title_asc', seed: 'fixed-seed', page: 1 }))
+        .not_to eq(cache_key)
+    end
+
+    it 'varies the key with the page and the seed', :aggregate_failures do
+      expect(described_class.home_page_cache_key({ seed: 'fixed-seed', page: 2 })).not_to eq(cache_key)
+      expect(described_class.home_page_cache_key({ seed: 'other-seed', page: 1 })).not_to eq(cache_key)
     end
 
     it 'is cleared when a transcript is published', :aggregate_failures do
