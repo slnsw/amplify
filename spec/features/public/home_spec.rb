@@ -72,6 +72,34 @@ RSpec.feature 'Home page', :js do
     expect(page).to have_no_css('a.transcript_item[title="Zulu transcript"] img.transcript_item__image')
   end
 
+  # A Cmd/Ctrl-click means "open this in a new tab". The handler cancels the default
+  # navigation for every click it sees, so without a guard that gesture does nothing:
+  # the href is never followed and the list is appended in the current tab instead.
+  # The href is lifted for the duration of the check so no tab opens and what is
+  # asserted is the handler's decision rather than the driver's navigation.
+  scenario 'leaves a modified click to the browser' do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    HomePage.new.visit_path
+
+    default_prevented = page.evaluate_script(<<~JS)
+      (function () {
+        var link = document.querySelector('[data-load-more]');
+        var href = link.getAttribute('href');
+        link.removeAttribute('href');
+        var event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+        link.dispatchEvent(event);
+        link.setAttribute('href', href);
+        return event.defaultPrevented;
+      })();
+    JS
+
+    expect(default_prevented).to be(false)
+  end
+
   # Two clicks before the first response lands must not request page two twice,
   # which would append the same rows twice.
   scenario 'ignores a second click while the next page is loading', :aggregate_failures do
