@@ -387,10 +387,35 @@ RSpec.describe Transcript, type: :model do
       allow(Project).to receive(:getActive).and_return({ data: { 'transcriptsPerPage' => '10' } })
     end
 
+    # `transcriptsPerPage` now means the public page size. The bulk-download API
+    # keeps its own batch, so lowering the homepage does not silently hand its
+    # clients 10 records instead of the 500 they expect.
+    it 'keeps its batch independent of the homepage page size' do
+      expect(described_class.get_updated_after(1.day.ago).per_page).to eq(500)
+    end
+
     it 'returns transcripts updated after given date' do
       result = described_class.get_updated_after(1.day.ago)
       expect(result).to include(new_transcript)
       expect(result).not_to include(old_transcript)
+    end
+  end
+
+  describe '.title_ordered_rows' do
+    let(:collection) { create :collection, :published }
+    let!(:same_titles) do
+      Array.new(2) do
+        create :transcript, :published, title: 'Same title', collection: collection,
+                                        project_uid: 'nsw-state-library-amplify', lines: 1
+      end
+    end
+
+    # Equal titles must still have one order, or page two can repeat page one.
+    it 'breaks ties on the id', :aggregate_failures do
+      ids = same_titles.map(&:id)
+      ordered = described_class.title_ordered_rows(described_class.where(id: ids.reverse), 'title_asc')
+
+      expect(ordered.map(&:id)).to eq(ids)
     end
   end
 
@@ -532,7 +557,16 @@ RSpec.describe Transcript, type: :model do
     end
 
     it 'returns correct sort string for percent_completed_desc' do
-      expect(described_class.sort_string('percent_completed_desc')).to eq('transcripts.percent_completed desc, transcripts.percent_edited desc')
+      expect(described_class.sort_string('percent_completed_desc'))
+        .to eq('transcripts.percent_completed desc, transcripts.percent_edited desc, transcripts.id asc')
+    end
+
+    # LIMIT/OFFSET paging only stays consistent if each order is total: with ties
+    # left open, Postgres may return equal rows in a different order per request.
+    it 'ends every order with the transcript id', :aggregate_failures do
+      %w[percent_completed_desc percent_completed_asc duration_asc duration_desc collection_id_asc].each do |sort|
+        expect(described_class.sort_string(sort)).to match(/transcripts\.id/)
+      end
     end
 
     it 'returns nil for unknown sort option' do

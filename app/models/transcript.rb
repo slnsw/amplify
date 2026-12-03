@@ -160,8 +160,10 @@ class Transcript < ApplicationRecord
     sort_options = {
       'title_asc' => 'transcripts.title asc, transcripts.id asc',
       'title_desc' => 'transcripts.title desc, transcripts.id desc',
-      'percent_completed_desc' => 'transcripts.percent_completed desc, transcripts.percent_edited desc',
-      'percent_completed_asc' => 'transcripts.percent_completed asc, transcripts.percent_edited',
+      'percent_completed_desc' =>
+        'transcripts.percent_completed desc, transcripts.percent_edited desc, transcripts.id asc',
+      'percent_completed_asc' =>
+        'transcripts.percent_completed asc, transcripts.percent_edited, transcripts.id asc',
       'duration_asc' => 'transcripts.duration asc, transcripts.id',
       'duration_desc' => 'transcripts.duration desc, transcripts.id desc',
       'collection_id_asc' => 'collections.title asc, transcripts.id'
@@ -260,21 +262,29 @@ class Transcript < ApplicationRecord
     offset = (page - 1) * home_page_size
 
     if sort.match(/title/i)
-      ordered = title_ordered_rows(query, sort)
-      [ordered.slice(offset, home_page_size) || [], ordered.size > offset + home_page_size]
+      page_of_title_sorted(query, sort, offset)
     else
-      order = sort_string(params[:sort_by])
-      rows = if order
-               query.order(order).offset(offset).limit(home_page_size + 1).to_a
-             else
-               randomize_list(query, seed: seed, offset: offset, limit: home_page_size + 1).to_a
-             end
-      [rows.first(home_page_size), rows.size > home_page_size]
+      page_of_ordered(query, params, offset: offset, seed: seed)
     end
   end
 
+  def self.page_of_title_sorted(query, sort, offset)
+    ordered = title_ordered_rows(query, sort)
+    [ordered.slice(offset, home_page_size) || [], ordered.size > offset + home_page_size]
+  end
+
+  def self.page_of_ordered(query, params, offset:, seed:)
+    order = sort_string(params[:sort_by])
+    rows = if order
+             query.order(order).offset(offset).limit(home_page_size + 1).to_a
+           else
+             randomize_list(query, seed: seed, offset: offset, limit: home_page_size + 1).to_a
+           end
+    [rows.first(home_page_size), rows.size > home_page_size]
+  end
+
   def self.title_ordered_rows(query, sort)
-    arr = query.sort_by { |e| e.title.gsub(/\d+/) { |num| "#{num.length} #{num}" } }
+    arr = query.sort_by { |e| [e.title.gsub(/\d+/) { |num| "#{num.length} #{num}" }, e.id] }
     sort == 'title_asc' ? arr : arr.reverse
   end
 
@@ -358,11 +368,13 @@ class Transcript < ApplicationRecord
               )
   end
 
+  # The bulk-download API's batch, deliberately not `transcriptsPerPage`: that
+  # setting is the public page size, and this API's clients expect this batch.
+  TRANSCRIPT_FILES_PER_PAGE = 500
+
   def self.get_updated_after(date, page = 1, _options = {})
     page ||= 1
-    project = Project.getActive
-    per_page = 500
-    per_page = project[:data]['transcriptsPerPage'].to_i if project && project[:data]['transcriptsPerPage']
+    per_page = TRANSCRIPT_FILES_PER_PAGE
 
     Transcript
       .select('transcripts.*, COALESCE(collections.uid, \'\') AS collection_uid')
