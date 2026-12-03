@@ -269,12 +269,16 @@ class Transcript < ApplicationRecord
     )
   end
 
-  # A zero-padded token view of the title, so digit runs sort numerically ("Track
-  # 2" before "Track 10"). Inline because `db/schema.rb` cannot carry the function
-  # a `create_function` migration would need, and CI builds the test database from
+  # A tokenised view of the title, so digit runs sort numerically ("Track 2"
+  # before "Track 10"). A run is encoded as a fixed-width length prefix plus its
+  # digits with leading zeros removed, so runs longer than any pad width still
+  # order by magnitude. Inline because `db/schema.rb` cannot carry the function a
+  # `create_function` migration would need, and CI builds the test database from
   # that schema. `.to_a` keeps a relation out of the cache: it would marshal as SQL.
   NATURAL_TITLE_KEY = <<~SQL.squish.freeze
-    (SELECT string_agg(CASE WHEN token[1] ~ '^[0-9]+$' THEN lpad(token[1], 20, '0') ELSE token[1] END, '' ORDER BY ord)
+    (SELECT string_agg(CASE WHEN token[1] ~ '^[0-9]+$'
+                            THEN lpad(length(ltrim(token[1], '0'))::text, 10, '0') || ltrim(token[1], '0')
+                            ELSE token[1] END, '' ORDER BY ord)
        FROM regexp_matches(transcripts.title, '([0-9]+|[^0-9]+)', 'g') WITH ORDINALITY AS tokens(token, ord))
   SQL
 

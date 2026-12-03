@@ -450,6 +450,26 @@ RSpec.describe Transcript, type: :model do
     end
   end
 
+  # The pad width truncates runs longer than it, so a long number would be
+  # ordered by its first digits. The key prefixes each run with its length.
+  describe '#get_for_home_page with long and zero-padded numbers' do
+    let(:collection) { create :collection, :published }
+
+    before do
+      ['ID 100000000000000000000000', 'ID 99999999999999999999999',
+       'Code 007', 'Code 10'].each do |title|
+        create :transcript, :published, title: title, collection: collection,
+                                        project_uid: 'nsw-state-library-amplify', lines: 1
+      end
+    end
+
+    it 'orders long digit runs by magnitude and keeps leading zeros', :aggregate_failures do
+      expect(described_class.get_for_home_page(sort_by: 'title_asc').map(&:title)).to eq(
+        ['Code 007', 'Code 10', 'ID 99999999999999999999999', 'ID 100000000000000000000000']
+      )
+    end
+  end
+
   describe '#get_for_home_page with equal titles' do
     let(:collection) { create :collection, :published }
     let!(:same_titles) do
