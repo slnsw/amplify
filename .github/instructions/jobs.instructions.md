@@ -1,5 +1,5 @@
 ---
-applyTo: "app/jobs/**/*.rb"
+applyTo: ["app/jobs/**/*.rb", "spec/jobs/**/*.rb"]
 description: "Sidekiq job conventions for Amplify — the Azure speech-to-text pipeline, rescue ordering, and the /tmp realpath trap on macOS."
 ---
 
