@@ -1,6 +1,6 @@
 ---
 applyTo: "app/models/**/*.rb,app/controllers/**/*.rb"
-description: "Caching rules that each broke production once — clear from after_commit not after_save, never store a relation, delete_matched is the only store purge, and seeded pagination for a random order."
+description: "Caching rules that each broke production once — clear from after_commit not after_save, never store a relation, invalidate with a version token rather than delete_matched, and seeded pagination for a random order."
 ---
 
 # Caching
@@ -19,13 +19,19 @@ A relation marshals as its SQL, so `Rails.cache.fetch { query }` re-runs the que
 
 Several older caches still return a relation rather than its rows, and this list is not exhaustive: `TranscriptLineStatus.allCached`, `FlagType.byCategory`, `TranscriptSpeaker.getByTranscriptId`, `TranscriptEdit.getStatsByDay`, `User.getStatsByDay`, `Collection.getForHomepage` and `Transcript.get_for_homepage` all cache the relation they build. Every one of them re-runs its query on each hit, which is the cost that has made none of them urgent: `Collection.getForHomepage` is at least ordered by title, and `Transcript.get_for_homepage` is a repeated query whose order is unspecified — `TranscriptsController#index` passes `order: 'id'`, but `sort_string` looks that hash up in its own `sort_options` table, finds nothing and returns nil, so the relation carries no `ORDER BY` at all. None of them is precedent, and none is a licence to add another: call `.to_a` inside the block, as `Transcript.get_for_home_page` does.
 
-## `delete_matched(pattern)` is the only store-level purge
+## Invalidate with a version token, not `delete_matched`
 
-`Rails.cache` has no `delete_if`; calling it raises `NoMethodError`, and because `Publishable` reaches `publish!`/`unpublish!` from its `after_save` (`publish_if_needed`), that broke every save touching `publish` — the CMS bulk actions and a large slice of the suite. Use `delete_matched(pattern)`, the store-level API that takes a pattern; `Transcript.clear_home_page_cache` is the call site that does.
+`Rails.cache` has no `delete_if`; calling it raises `NoMethodError`, and because `Publishable` reaches `publish!`/`unpublish!` from its `after_save` (`publish_if_needed`), that broke every save touching `publish` — the CMS bulk actions and a large slice of the suite.
+
+`delete_matched(pattern)` is the API that takes a pattern rather than an exact key, and reaching for it is the mistake that looks like the fix. On `redis_cache_store` it is a `SCAN` across the whole keyspace, and the homepage invalidation ran once per record, so a bulk publish of a hundred transcripts issued a hundred scans.
+
+Embed a version token in every key and move the token instead. `Transcript.home_page_cache_key` builds `"#{HOME_PAGE_CACHE_PREFIX}:#{home_page_cache_version}:#{digest}"`, and `clear_home_page_cache` writes `home_page_cache_version + 1` to `HOME_PAGE_CACHE_VERSION_KEY` — one write, no scan. The superseded entries are not deleted; they are unreachable and expire on `HOME_PAGE_CACHE_TTL`. Two bumps racing can both write the same successor and lose one, which is harmless: a key built from the old token is stale either way, and the token they both wrote was never in use.
+
+The consequence to keep in mind when writing a spec is that invalidation is observable through the key, not by the old entry disappearing — `Rails.cache.exist?(old_key)` stays `true` until the TTL. Assert that the key moved, or that the next read queries again, not that the entry was deleted.
 
 ## Build the key in one place
 
-Build the key in one method so the prefix used to write and the pattern used to clear cannot drift, and include every parameter that changes the result — filters, sort, page, and any ordering seed. `Transcript` hangs both off `HOME_PAGE_CACHE_PREFIX`: `home_page_cache_key` builds every homepage key from it and `clear_home_page_cache` deletes `"#{HOME_PAGE_CACHE_PREFIX}:*"`, so the write and the clear cannot disagree.
+Build the key in one method so the pieces used to write cannot drift apart, and include every parameter that changes the result — filters, sort, page, and any ordering seed. `Transcript` hangs every homepage key off `HOME_PAGE_CACHE_PREFIX`, and `home_page_cache_key` is the only place that assembles it — prefix, `home_page_cache_version` and the parameter digest — while `clear_home_page_cache` moves that version and nothing else.
 
 ## Paginate a random order with a seed
 

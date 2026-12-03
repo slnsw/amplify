@@ -198,9 +198,12 @@ class Transcript < ApplicationRecord
     end
   end
 
-  # Every cached homepage listing sits under this prefix, which is what lets a
-  # publish or unpublish drop them all without knowing the parameters.
+  # Every cached homepage listing sits under this prefix, so the entries a bump
+  # supersedes are identifiable from their name even though nothing deletes them.
   HOME_PAGE_CACHE_PREFIX = "#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page".freeze
+
+  # The token every entry key embeds. Not an entry itself: nothing reads it with a TTL.
+  HOME_PAGE_CACHE_VERSION_KEY = "#{HOME_PAGE_CACHE_PREFIX}:version".freeze
 
   # One window for both the cache entry and the ordering seed, so the order a
   # visitor pages through is the order that was cached for them.
@@ -211,14 +214,27 @@ class Transcript < ApplicationRecord
   HOME_PAGE_MAX = 10_000
 
   def self.home_page_cache_key(params)
-    "#{HOME_PAGE_CACHE_PREFIX}:#{Digest::SHA1.hexdigest(params.to_s)}"
+    "#{HOME_PAGE_CACHE_PREFIX}:#{home_page_cache_version}:#{Digest::SHA1.hexdigest(params.to_s)}"
   end
 
-  # `delete_matched` is the cache API that takes a pattern; there is no
-  # `delete_if` on a cache store, and calling one raised NoMethodError out of
-  # `publish!`/`unpublish!` - which `after_save` reaches on every publish change.
+  def self.home_page_cache_version
+    Rails.cache.read(HOME_PAGE_CACHE_VERSION_KEY).to_i
+  end
+
+  # Invalidate by moving every key forward rather than by deleting entries.
+  # `delete_matched` is a SCAN over the whole keyspace, and publish, unpublish and
+  # destroy each issued one, so a bulk publish issued a scan per record; the
+  # superseded entries are left to expire on HOME_PAGE_CACHE_TTL.
+  #
+  # Two bumps racing can both read the same token and write the same successor,
+  # losing one of them. That is harmless: a key built from the old token is stale
+  # either way, and the token they both wrote was never in use.
+  #
+  # The token itself never expires. Were it to lapse back to 0 while entries from
+  # that token were still cached, they would name live keys again; unbounded, it
+  # only ever moves forward.
   def self.clear_home_page_cache
-    Rails.cache.delete_matched("#{HOME_PAGE_CACHE_PREFIX}:*")
+    Rails.cache.write(HOME_PAGE_CACHE_VERSION_KEY, home_page_cache_version + 1, expires_in: nil)
   end
 
   def self.build_base_query_for_home_page

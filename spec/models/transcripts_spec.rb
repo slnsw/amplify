@@ -783,77 +783,135 @@ RSpec.describe Transcript, type: :model do
 
     before { allow(described_class).to receive(:home_page_seed).and_return('fixed-seed') }
 
-    let(:cache_key) { described_class.home_page_cache_key({ seed: 'fixed-seed', page: 1 }) }
+    let(:cache_params) { { seed: 'fixed-seed', page: 1 } }
+    let(:cache_key) { described_class.home_page_cache_key(cache_params) }
+
+    # Reading the listing is what the view does, so the read is part of any
+    # measurement of whether the cache answered it.
+    def queries_during(&)
+      queries = []
+      collect = lambda do |_name, _started, _finished, _id, payload|
+        queries << payload[:sql] unless payload[:name] == 'SCHEMA' || payload[:cached]
+      end
+      ActiveSupport::Notifications.subscribed(collect, 'sql.active_record', &)
+      queries
+    end
 
     it 'is cached with the parameters as part of the key', :aggregate_failures do
       described_class.get_for_home_page({})
 
       expect(Rails.cache.exist?(cache_key)).to be(true)
-      expect(described_class.home_page_cache_key({ sort_by: 'title_asc', seed: 'fixed-seed', page: 1 }))
-        .not_to eq(cache_key)
+      expect(described_class.home_page_cache_key(cache_params.merge(sort_by: 'title_asc'))).not_to eq(cache_key)
     end
 
     it 'varies the key with the page and the seed', :aggregate_failures do
-      expect(described_class.home_page_cache_key({ seed: 'fixed-seed', page: 2 })).not_to eq(cache_key)
-      expect(described_class.home_page_cache_key({ seed: 'other-seed', page: 1 })).not_to eq(cache_key)
+      expect(described_class.home_page_cache_key(cache_params.merge(page: 2))).not_to eq(cache_key)
+      expect(described_class.home_page_cache_key(cache_params.merge(seed: 'other-seed'))).not_to eq(cache_key)
+    end
+
+    # An invalidation moves the token every key embeds, so the entry written under
+    # the previous token is never named again - which is what a stale hit would need.
+    it 'moves the key on for the same parameters when the cache is cleared', :aggregate_failures do
+      described_class.get_for_home_page({})
+      expect(Rails.cache.exist?(cache_key)).to be(true)
+
+      described_class.clear_home_page_cache
+
+      expect(described_class.home_page_cache_key(cache_params)).not_to eq(cache_key)
+    end
+
+    # `delete_matched` is a SCAN over the whole keyspace, and publish, unpublish and
+    # destroy each issued one - so a bulk publish issued a scan per record. Bumping a
+    # version token makes invalidation a single write.
+    it 'invalidates without scanning the cache store' do
+      record = create(:transcript, publish: 0)
+      described_class.get_for_home_page({})
+      allow(Rails.cache).to receive(:delete_matched).and_call_original
+
+      record.publish!
+
+      expect(Rails.cache).not_to have_received(:delete_matched)
+    end
+
+    # A token that lapsed back to 0 could name an entry still cached under that token,
+    # so the store's default expiry must not apply to it.
+    it 'writes the token with no expiry of its own' do
+      allow(Rails.cache).to receive(:write).and_call_original
+
+      described_class.clear_home_page_cache
+
+      expect(Rails.cache).to have_received(:write)
+        .with(described_class::HOME_PAGE_CACHE_VERSION_KEY, 1, expires_in: nil)
     end
 
     it 'is cleared when a transcript is published', :aggregate_failures do
       record = create(:transcript, publish: 0)
       described_class.get_for_home_page({})
+      expect(Rails.cache.exist?(cache_key)).to be(true)
 
       expect { record.publish! }.not_to raise_error
-      expect(Rails.cache.exist?(cache_key)).to be(false)
+      expect(described_class.home_page_cache_key(cache_params)).not_to eq(cache_key)
     end
 
     it 'is cleared when a transcript is destroyed', :aggregate_failures do
       record = create(:transcript, publish: 0)
       described_class.get_for_home_page({})
+      expect(Rails.cache.exist?(cache_key)).to be(true)
 
       expect { record.destroy! }.not_to raise_error
-      expect(Rails.cache.exist?(cache_key)).to be(false)
+      expect(described_class.home_page_cache_key(cache_params)).not_to eq(cache_key)
     end
 
     it 'is cleared when the transcript collection is unpublished', :aggregate_failures do
       record = create(:transcript, publish: 0)
       described_class.get_for_home_page({})
+      expect(Rails.cache.exist?(cache_key)).to be(true)
 
       expect { record.collection.unpublish! }.not_to raise_error
-      expect(Rails.cache.exist?(cache_key)).to be(false)
+      expect(described_class.home_page_cache_key(cache_params)).not_to eq(cache_key)
     end
 
     it 'is cleared when the collection institution is hidden', :aggregate_failures do
       record = create(:transcript, publish: 0)
       described_class.get_for_home_page({})
+      expect(Rails.cache.exist?(cache_key)).to be(true)
 
       expect { record.collection.institution.update!(hidden: true) }.not_to raise_error
-      expect(Rails.cache.exist?(cache_key)).to be(false)
+      expect(described_class.home_page_cache_key(cache_params)).not_to eq(cache_key)
     end
 
     it 'is cleared when a transcript is unpublished', :aggregate_failures do
       published = create(:transcript, publish: 1)
       described_class.get_for_home_page({})
+      expect(Rails.cache.exist?(cache_key)).to be(true)
 
       expect { published.unpublish! }.not_to raise_error
-      expect(Rails.cache.exist?(cache_key)).to be(false)
+      expect(described_class.home_page_cache_key(cache_params)).not_to eq(cache_key)
     end
 
     # A relation marshals as its SQL, so a cached relation is re-queried whenever it is
     # read - and with a random order that means a new listing each time rather than the
-    # cached one. Reading it is what the view does, so the read is part of the measurement.
+    # cached one.
     it 'serves a cache hit without querying again', :aggregate_failures do
       described_class.get_for_home_page({})
 
-      queries = []
-      collect = lambda do |_name, _started, _finished, _id, payload|
-        queries << payload[:sql] unless payload[:name] == 'SCHEMA' || payload[:cached]
-      end
-      titles = ActiveSupport::Notifications.subscribed(collect, 'sql.active_record') do
-        described_class.get_for_home_page({}).map(&:title)
-      end
+      titles = nil
+      queries = queries_during { titles = described_class.get_for_home_page({}).map(&:title) }
 
       expect(titles).to be_an(Array)
       expect(queries).to be_empty
+    end
+
+    # The superseded entry is left to expire on the TTL rather than deleted, so what
+    # keeps it from being served is that the key no longer names it. A stale hit here
+    # would be the whole defect.
+    it 're-reads the listing after a publish rather than serving the superseded entry' do
+      record = create(:transcript, publish: 0)
+      described_class.get_for_home_page({})
+
+      record.publish!
+
+      expect(queries_during { described_class.get_for_home_page({}) }).not_to be_empty
     end
 
     # `after_save :publish_if_needed` reaches publish! while the caller's save is still
@@ -862,9 +920,9 @@ RSpec.describe Transcript, type: :model do
     it 'is cleared only once the enclosing transaction commits', :aggregate_failures do
       record = create(:transcript, publish: 0)
       cleared = false
-      allow(Rails.cache).to receive(:delete_matched).and_wrap_original do |original, *args|
+      allow(described_class).to receive(:clear_home_page_cache).and_wrap_original do |original|
         cleared = true
-        original.call(*args)
+        original.call
       end
       described_class.get_for_home_page({})
 
