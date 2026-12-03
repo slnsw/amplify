@@ -1,15 +1,3 @@
-#homepage-institutions {
-  @include content_wrap;
-
-  ul {
-    li {
-      a {
-        color: $list-foreground;
-      }
-    }
-  }
-}
-
 #transcript-results {
   scroll-margin-top: 200px;
 }

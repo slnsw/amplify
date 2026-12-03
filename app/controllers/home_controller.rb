@@ -10,13 +10,10 @@ class HomeController < ApplicationController
   include HomeSearch
 
   def index
+    @build_params = build_params
+    @transcripts = TranscriptService.search(build_params)
+    @themes = Theme.order(name: :asc)
+    @sort_list = SortList.list
+    @form_url = root_path
   end
-
-  # def index
-  #   @build_params = build_params
-  #   @transcripts = TranscriptService.search(build_params)
-  #   @themes = Theme.order(name: :asc)
-  #   @sort_list = SortList.list
-  #   @form_url = root_path
-  # end
 end

@@ -15,21 +15,8 @@
 <% end %>
 <%= render partial: 'hero_content', locals: { institution: nil, app_config: @app_config }  %>
 <%= render 'sub_hero_content'  %>
-
-<!-- Temporary institution list -->
-<section id="homepage-institutions">
-  <p>Select an institution to get started.</p>
-  <ul>
-    <% @institutions.each do |i| %>
-      <li>
-        <a href="/<%= i.slug %>"><%= i.name %></a>
-      </li>
-    <% end %>
-  </ul>
-</section>
-
 <!-- extended_controls -> sort and search boxes -->
-<%#= render 'filters', extended_controls: true  %>
-<%# <section id='transcript-results'> %>
-  <%#= render partial: 'home/transcript_list', locals: { transcripts: (@transcripts || []) } %>
-<%# </section> %>
+<%= render 'filters', extended_controls: true  %>
+<section id='transcript-results'>
+  <%= render partial: 'home/transcript_list', locals: { transcripts: (@transcripts || []) } %>
+</section>
