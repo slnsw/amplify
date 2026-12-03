@@ -1,11 +1,11 @@
 ---
-applyTo: ["config/initializers/bugsnag.rb", "spec/initializers/**/*"]
+applyTo: ["config/initializers/bugsnag.rb", "spec/initializers/**/*", "app/jobs/**/*.rb", "app/services/**/*.rb"]
 description: "How Bugsnag is configured in Amplify, how the release stage is resolved, why unknown paths are discarded as bot traffic, and how to query the project from an agent session."
 ---
 
 # Error reporting (Bugsnag)
 
-`config/initializers/bugsnag.rb` is the whole configuration, and the `bugsnag` gem reads it at boot. Events come from `Bugsnag.notify` in `app/jobs/azure/speech_to_text_job.rb`, inside the `rescue StandardError` branch after the job marks the transcript failed, and from five calls in `app/services/voice_base/voicebase_api_service.rb`. No other file under `app/` reports to Bugsnag.
+`config/initializers/bugsnag.rb` is the whole configuration, and the `bugsnag` gem reads it at boot. Events come from `Bugsnag.notify` in `app/jobs/azure/speech_to_text_job.rb`, inside the `rescue StandardError` branch after the job marks the transcript failed, and from five calls in `app/services/voice_base/voicebase_api_service.rb`. Those two are the call sites this file knows about, so grep `Bugsnag.notify` across `app/` rather than trusting the list to be complete.
 
 ## The API key and the release stage
 
@@ -23,7 +23,7 @@ The file sat in `config/deploy.rb`'s `linked_files` list, so what ran on the hos
 
 The catch-all route resolves any unknown path as an institution slug, so `/_phpmyadmin`, `/.well-known`, `/webui` and similar arrive as `ActiveRecord::RecordNotFound`. In the first twenty hours after production started reporting, that was 714 of 721 events, which buried everything worth reading. `config.discard_classes << 'ActiveRecord::RecordNotFound'` drops them; visitors get the app's 404 page either way.
 
-Do not remove that line without replacing it with another filter. `spec/initializers/bugsnag_spec.rb` runs Bugsnag's own `DiscardErrorClass` middleware — `Bugsnag::Middleware::DiscardErrorClass.new(->(_report) {}).call(report)` then `report.ignore?` — so the examples fail if the class name stops matching the configured one, and it asserts that a `StandardError` is still reported, so a discard rule that swallows everything fails too. The same spec covers the key fallback, the empty-string case and the stage resolution, restoring `api_key` and `release_stage` around each example.
+Do not remove that line without replacing it with another filter. `spec/initializers/bugsnag_spec.rb` runs Bugsnag's own `DiscardErrorClass` middleware — `Bugsnag::Middleware::DiscardErrorClass.new(->(_report) {}).call(report)` then `report.ignore?` — so the examples fail if the class name stops matching the configured one, and it asserts that a `StandardError` is not discarded, so a discard rule that swallows everything fails too. The same spec covers the key fallback, the empty-string case and the stage resolution, restoring `api_key` and `release_stage` around each example.
 
 ## Querying the project from an agent session
 

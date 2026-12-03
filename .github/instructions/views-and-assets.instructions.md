@@ -1,5 +1,5 @@
 ---
-applyTo: ["app/views/**/*", "app/assets/**/*", "gulp/**/*"]
+applyTo: ["app/views/**/*", "app/assets/**/*", "gulp/**/*", "app/helpers/**/*", "spec/support/page_objects/**/*", "spec/features/**/*"]
 description: "Views, decorators and the Gulp asset pipeline in Amplify — Bootstrap 4.3, committed bundles, Summernote's AutoSync, and why a CSS selector must never be built from user text."
 ---
 
@@ -15,11 +15,11 @@ Sprockets compiles `app/assets/stylesheets` and `app/assets/javascripts`; the la
 
 ## Bootstrap is 4.3.1
 
-`Gemfile` pins `gem 'bootstrap', '~> 4.3.1'`, and the comment above it is the TODO to move to 5.x. `app/assets/stylesheets/application.css.scss` and `admin_base.scss` each `@import "bootstrap"`, and `app/assets/javascripts/application.js` runs `//= require bootstrap`. So the markup and JavaScript API available are 4.3's: `data-toggle` and `data-target` rather than `data-bs-*`, and the 4.x spacing, flex and display utilities. A Bootstrap 5 class name does nothing here, because the 4.3.1 stylesheet is what is compiled.
+`Gemfile` pins `gem 'bootstrap', '~> 4.3.1'`, and the comment above it is the TODO to move to 5.x. `app/assets/stylesheets/application.css.scss` and `admin_base.scss` each `@import "bootstrap"`, and both JavaScript manifests require it — `app/assets/javascripts/application.js` and `app/assets/javascripts/admin_base.js`. So the markup and JavaScript API available are 4.3's: `data-toggle` and `data-target` rather than `data-bs-*`, and the 4.x spacing, flex and display utilities. A class name the two majors share — `d-flex`, `mt-3`, `col-md-6` — resolves against 4.3.1 and does what 4.3 says it does. Only a 5-only name or attribute does nothing, because nothing compiled here defines that class or binds that attribute: `data-bs-*`, `d-grid`, `gap-*` and `ms-*` are the ones to watch.
 
 ## The bundles are committed
 
-`public/assets/js` holds five tracked files — `admin-<hash>.js` with its `.min.js`, `default-<hash>.js` with its `.min.js`, and `templates-<hash>.js`. They are build output living in git. Changing anything under `gulp/` requires `npx gulp js` and a commit of the rebuilt bundles: a deploy runs `assets:precompile` for Sprockets and does not run Gulp (`docs/architecture.md`), so a source-only change ships nothing.
+`public/assets/js` holds the tracked bundles — the ones this file knows about are `admin-<hash>.js` with its `.min.js`, `default-<hash>.js` with its `.min.js`, and `templates-<hash>.js`. They are build output living in git. That list is a snapshot rather than the whole directory, so run `git ls-files public/assets` before relying on it. Changing anything under `gulp/` requires `npx gulp js` and a commit of the rebuilt bundles: a deploy runs `assets:precompile` for Sprockets and does not run Gulp (`docs/architecture.md`), so a source-only change ships nothing.
 
 Views resolve a bundle through `ApplicationHelper#gulp_asset` (`app/helpers/application_helper.rb`), which globs `public/assets/js/<name>*<suffix>.js` and returns the shortest match, so a hashed filename is never written by hand. `gulp_asset_plain` caches that answer for twelve hours, and `npx gulp js` ends with `clear-cache` because of it: `js-cleanup` deletes the old hashed files, so a rebuild without the cache clear goes on serving a path that no longer exists until the entry expires.
 
@@ -29,9 +29,11 @@ New Gulp bundles are served through `gulp_asset`; a Sprockets file is served wit
 
 ## Presentation logic goes in a decorator
 
-`app/decorators/` holds the Draper decorators, `ApplicationDecorator` is their base, and views call `.decorate` on the record — for example in `app/views/home/_transcript_list.html.erb`, `app/views/search/_transcript_list.html.erb`, `app/views/admin/cms/_collection_list.html.erb` and `app/views/admin/stats/_flags_table.html.erb`. Presentation logic belongs in the decorator, not in the view and not in the model; `docs/architecture.md` states it in one line.
+`app/decorators/` holds the Draper decorators and views call `.decorate` on the record — for example in `app/views/home/_transcript_list.html.erb`, `app/views/search/_transcript_list.html.erb`, `app/views/admin/cms/_collection_list.html.erb` and `app/views/admin/stats/_flags_table.html.erb`. Presentation logic belongs in the decorator, not in the view and not in the model; `docs/architecture.md` states it in one line.
 
-The helper modules still carry presentation code and are not precedent: `app/helpers/application_helper.rb` has `display_time`, `page_title`, `footer_link` and `conditional_separator`, `app/helpers/admin_helper.rb` has `publish_icon` and `order_transcripts_asc`, and `app/helpers/dashboard_helper.rb` has `edits_min_display`. A new presentation method goes in the decorator for the record; one needed by more than one decorator goes in `ApplicationDecorator` (`app/decorators/application_decorator.rb`).
+Most decorators inherit from `ApplicationDecorator`, but two do not: `app/decorators/transcript_decorator.rb` and `app/decorators/transcript_line_decorator.rb` inherit from `Draper::Decorator` directly, and those two wrap the product's central records. A method added to `ApplicationDecorator` is therefore a `NoMethodError` in the transcript views. A method needed by more than one decorator has to go where every decorator that needs it can see it — a concern included by both bases, or `ApplicationDecorator` once those two are reparented to it.
+
+The helper modules still carry presentation code and are not precedent: `app/helpers/application_helper.rb` has `current_user_edits`, `time_display`, `page_title`, `display_time`, `footer_link`, `conditional_separator`, `display_separator?`, `presence_of` and `future_element`, `app/helpers/admin_helper.rb` has `publish_icon` and `order_transcripts_asc`, and `app/helpers/dashboard_helper.rb` has `edited_info`, `group_edits_by_transcripts`, `time_in_seconds` and `edits_min_display`. None of those counts as the complete set — read the helper module before adding a method, because it may already be there. A new presentation method goes in the decorator for the record, and one needed by more than one decorator goes where the paragraph above puts it.
 
 ## Summernote copies HTML, not text
 
@@ -47,4 +49,4 @@ A collection title can hold a quote, a backslash or a CSS metacharacter, and int
 
 An `<img>` or a CSS background is present whether or not the file arrives, so page content proves nothing about the image. `loading="lazy"` makes it worse rather than better: the request starts after the element renders, so finding the element says even less. Assert the browser's resource log for that exact URL — `spec/features/public/home_spec.rb#loaded_image_status` polls `performance.getEntriesByType('resource')` for an entry whose `name` equals the resolved absolute `src`, which both waits for the request and refuses to match on a path fragment that any other image would satisfy. A read of the element itself passes on a 404; the spec says so above the example.
 
-The only `loading="lazy"` in the app is on the homepage thumbnails, `app/views/home/_transcript_list.html.erb` and `app/views/home/_transcript_preview.html.erb`.
+The `loading="lazy"` images this file knows about are the homepage thumbnails in `app/views/home/_transcript_list.html.erb` and `app/views/home/_transcript_preview.html.erb`. Grep `loading="lazy"` across `app/views` rather than assuming that set is complete, and apply the same resource-log assertion to any you find.
