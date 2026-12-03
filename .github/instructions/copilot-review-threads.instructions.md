@@ -13,14 +13,14 @@ Run one round per session. Everything the round needs is on disk, and a fresh se
 ## Read first
 
 1. `copilot-review-false-positives.instructions.md` — the findings this repository has already settled. Read it before acting on anything, so a settled point is answered with evidence instead of re-argued.
-2. `pull_requests/<ticket>_PULL_REQUEST.md` — the living PR description: what earlier rounds changed and what is still open. The real names look like `pull_requests/146251_PULL_REQUEST.md`, and plans are `pull_requests/<ticket>_PLAN_<SLUG>.md`. `pull_requests/` is gitignored, so the local file is the source of truth and is what gets pushed at the end of the round.
-3. The topic file for the area the thread touches — `controllers`, `ruby-rails-conventions`, `testing`, `migrations`, `jobs`, `caching`, `bugsnag`, `views-and-assets`.
+2. `pull_requests/<ticket>_PULL_REQUEST.md` — the living PR description: what earlier rounds changed and what is still open. The real names look like `pull_requests/146251_PULL_REQUEST.md`, and plans are `pull_requests/<ticket>_PLAN_<SLUG>.md`. `pull_requests/` is gitignored, so the local file is the source of truth and is what gets published to GitHub at the end of the round.
+3. The topic file for the area the thread touches, such as `controllers`, `ruby-rails-conventions`, `testing`, `migrations`, `jobs`, `caching`, `bugsnag`, `views-and-assets`, `deploy-and-staging` or `writing-prose`. That list is an illustration, not an inventory: `ls .github/instructions/` is the inventory, and a sentence here goes stale the moment a file is added.
 
 Do not re-derive what those files already state.
 
 ## Fetch the unresolved threads
 
-`gh` plus Ruby only. This repository is Ruby-only, so parse JSON with `ruby -e` rather than `python3`: `python3` resolves to an asdf shim here and exits with `No version is set for command python3`, because `.tool-versions` names Ruby and Node but no Python.
+`gh` plus Ruby. This repository is not Ruby-only — `package.json` and the `gulp/` pipeline are here too — but it has no Python: `.tool-versions` names Ruby and Node only, so `python3 --version` exits 126 with `No version is set for command python3`. Parse JSON with `ruby -e`, and do not reach for `python3`.
 
 ```bash
 gh api graphql -f query='
@@ -28,6 +28,7 @@ gh api graphql -f query='
   repository(owner: "slnsw", name: "amplify") {
     pullRequest(number: NUMBER) {
       reviewThreads(first: 100) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           id
           isResolved
@@ -41,10 +42,25 @@ gh api graphql -f query='
   }
 }' | ruby -e '
 require "json"
-data    = JSON.parse(STDIN.read)
-threads = data.dig("data", "repository", "pullRequest", "reviewThreads", "nodes") || []
-open    = threads.reject { |t| t["isResolved"] }
-puts "threads=#{threads.length} unresolved=#{open.length}"
+data = JSON.parse(STDIN.read)
+
+if (errors = data["errors"])
+  warn "GraphQL errors — nothing was checked:"
+  errors.each { |e| warn "  #{e["message"]}" }
+  exit 1
+end
+
+threads = data.dig("data", "repository", "pullRequest", "reviewThreads")
+abort "Unexpected response shape: #{data.inspect[0, 300]}" unless threads
+
+page = threads["pageInfo"] || {}
+if page["hasNextPage"]
+  abort "More than 100 review threads — page through with after: \"#{page["endCursor"]}\" and append the results."
+end
+
+nodes = threads["nodes"]
+open  = nodes.reject { |t| t["isResolved"] }
+puts "threads=#{nodes.length} unresolved=#{open.length}"
 open.each do |t|
   c = t["comments"]["nodes"].first
   puts
@@ -58,9 +74,13 @@ end
 
 `line` is `null` on an outdated thread, which is why `originalLine` is fetched as well — an outdated thread still needs an answer. A thread with more than ten comments is truncated by `comments(first: 10)`; raise it if a body is cut off mid-sentence.
 
+The script stops non-zero on a GraphQL `errors` array and on `pageInfo.hasNextPage`, so `threads=0 unresolved=0` can only mean a sweep that ran and found nothing. Without those two guards it also means a query that failed: a nonexistent pull request number yields `{"data":{"repository":{"pullRequest":null}},"errors":[…]}` on stdout with exit 1, and the `|| []` in the obvious version of this script turns that into a clean-looking zero.
+
 ## Then read the review bodies
 
-This is the fetch most often missed. Copilot does not only post threads: some findings live inside the review body under a `### Suppressed comments (N)` heading, and `reviewThreads` never contains them. A thread-only sweep therefore reports "0 unresolved" while real findings sit unread, and a review carrying suppressed comments and no threads at all is not a contradiction.
+This is the fetch most often missed. Copilot does not only post threads: some findings live inside the review body rather than in a thread, and `reviewThreads` never contains them. A thread-only sweep therefore reports "0 unresolved" while real findings sit unread, and a review carrying such findings and no threads at all is not a contradiction.
+
+The shape of those findings has not been observed in this repository: no review body here was seen to carry a heading of that form, and every review checked so far reported a count of zero — a number re-derived below rather than trusted. The regex is therefore a guess at how the findings are introduced rather than a fact about this repository. The first round that meets a non-zero count should read the body, correct the regex if the heading differs, and record the shape here.
 
 Run both fetches every round. This one prints the commit each review ran against and its suppressed count, which is the number to act on:
 
@@ -81,7 +101,7 @@ gh api repos/slnsw/amplify/pulls/NUMBER/reviews/REVIEW_ID --jq .body | sed -n '/
 
 Report that count in the final output even when it is zero — that is how the reader knows the second fetch happened. Every review on the most recent pull requests checked when this file was written (PRs 178–185) reported 0, which is a reason to keep a one-command check rather than a reason to skip it; re-derive with the command above rather than trusting this sentence.
 
-A suppressed comment has no thread to reply to. Assess it exactly like a thread, fix the valid ones, and answer all of them in a single PR comment — `gh pr comment NUMBER --body-file pull_requests/<ticket>_REVIEW_ROUND_<N>.md` — quoting each finding and stating the action. That comment is the auditable equivalent of reply-and-resolve.
+A finding inside the review body has no thread to reply to. Assess it exactly like a thread, fix the valid ones, and answer all of them in a single PR comment — `gh pr comment NUMBER -R slnsw/amplify --body-file pull_requests/<ticket>_REVIEW_ROUND_<N>.md` — quoting each finding and stating the action. That comment is the auditable equivalent of reply-and-resolve.
 
 ## Validate before writing any code
 
@@ -178,10 +198,10 @@ done
 
 ## Update the PR description
 
-The local file is `pull_requests/<ticket>_PULL_REQUEST.md`. Add or amend the bullets for what this round changed, then push it:
+The local file is `pull_requests/<ticket>_PULL_REQUEST.md`. Add or amend the bullets for what this round changed, then publish it with `gh pr edit -R slnsw/amplify`. Publishing the description is not a commit and not a push; both of those stay forbidden.
 
 ```bash
-gh pr edit NUMBER --body-file pull_requests/<ticket>_PULL_REQUEST.md
+gh pr edit NUMBER -R slnsw/amplify --body-file pull_requests/<ticket>_PULL_REQUEST.md
 ```
 
 Do this even for a spec-only round. A description that lags the diff is what makes the next review raise points about code it cannot see.
@@ -189,6 +209,7 @@ Do this even for a spec-only round. A description that lags the diff is what mak
 ## Constraints
 
 - `gh` for every GitHub operation. Do not use the GitKraken MCP tools.
+- Pin the repository on every `gh` invocation — `-R slnsw/amplify` on `gh pr …`, and the full `repos/slnsw/amplify/…` path or the `owner`/`name` arguments on `gh api`. This checkout's `gh` resolves its default repository to a fork rather than `slnsw/amplify`: `gh repo view --json nameWithOwner` reports the fork, and `gh pr view 185` fails with `Could not resolve to a PullRequest` where `gh pr view 185 -R slnsw/amplify` succeeds. An unpinned command therefore either fails or — on a number that exists in both — writes review text into a different public repository.
 - Do not commit and do not push. Stage explicit paths only — never `git add -A` and never `git add .`; `pull_requests/`, `.superpowers/` and `coverage/` are gitignored because they hold local drafts and agent workspaces.
 - Work on the files the threads reference, plus the other copies of a drifted claim. Nothing else.
 - This repository is public. Never put client names, credentials, internal hostnames or another repository's details into a reply, and never publish reproduction steps or an impact assessment for an **unfixed** vulnerability — see `SECURITY.md`.
