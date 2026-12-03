@@ -582,4 +582,41 @@ RSpec.describe Transcript, type: :model do
       end
     end
   end
+# `after_save :publish_if_needed` (Publishable) runs `publish!`/`unpublish!` on any
+# save that changes `publish`, so a mistake in the cache flush below surfaces on the
+# admin CMS rather than only here.
+describe 'the cached homepage listing' do
+  around do |example|
+    previous = Rails.cache
+    Rails.cache = ActiveSupport::Cache::MemoryStore.new
+    example.run
+  ensure
+    Rails.cache = previous
+  end
+
+  let(:transcript) { create(:transcript, publish: 0) }
+  let(:cache_key) { described_class.home_page_cache_key({}) }
+
+  it 'is cached with the parameters as part of the key', :aggregate_failures do
+    described_class.get_for_home_page({})
+
+    expect(Rails.cache.exist?(cache_key)).to be(true)
+    expect(described_class.home_page_cache_key({ sort_by: 'title_asc' })).not_to eq(cache_key)
+  end
+
+  it 'is cleared when a transcript is published', :aggregate_failures do
+    described_class.get_for_home_page({})
+
+    expect { transcript.publish! }.not_to raise_error
+    expect(Rails.cache.exist?(cache_key)).to be(false)
+  end
+
+  it 'is cleared when a transcript is unpublished', :aggregate_failures do
+    published = create(:transcript, publish: 1)
+    described_class.get_for_home_page({})
+
+    expect { published.unpublish! }.not_to raise_error
+    expect(Rails.cache.exist?(cache_key)).to be(false)
+  end
+end
 end

@@ -60,12 +60,12 @@ class Transcript < ApplicationRecord
 
   def publish!
     update!(published_at: Time.current, publish: true)
-    Rails.cache.delete_if {|k, v| k =~ "#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page" }
+    self.class.clear_home_page_cache
   end
 
   def unpublish!
     update!(published_at: nil, publish: false)
-    Rails.cache.delete_if {|k, v| k =~ "#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page" }
+    self.class.clear_home_page_cache
   end
 
   def transcription_conventions
@@ -156,12 +156,27 @@ class Transcript < ApplicationRecord
   end
 
   def self.get_for_home_page(params)
-    Rails.cache.fetch("#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page:#{Digest::SHA1.hexdigest(params.to_s)}", expires_in: 15.minutes) do
+    Rails.cache.fetch(home_page_cache_key(params), expires_in: 15.minutes) do
       sort = params[:sort_by].to_s
       query = build_base_query_for_home_page
       query = apply_filters_to_query(query, params)
       apply_sorting_to_query(query, sort, params)
     end
+  end
+
+  # Every cached homepage listing sits under this prefix, which is what lets a
+  # publish or unpublish drop them all without knowing the parameters.
+  HOME_PAGE_CACHE_PREFIX = "#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page".freeze
+
+  def self.home_page_cache_key(params)
+    "#{HOME_PAGE_CACHE_PREFIX}:#{Digest::SHA1.hexdigest(params.to_s)}"
+  end
+
+  # `delete_matched` is the cache API that takes a pattern; there is no
+  # `delete_if` on a cache store, and calling one raised NoMethodError out of
+  # `publish!`/`unpublish!` - which `after_save` reaches on every publish change.
+  def self.clear_home_page_cache
+    Rails.cache.delete_matched("#{HOME_PAGE_CACHE_PREFIX}:*")
   end
 
   def self.build_base_query_for_home_page
