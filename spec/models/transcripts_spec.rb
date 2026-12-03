@@ -225,6 +225,19 @@ RSpec.describe Transcript, type: :model do
         described_class.get_for_home_page(params)
       end
     end
+
+    # The homepage renders one page of items and nothing paginates it further, so
+    # the query itself has to stop at the configured size. Without this the restored
+    # homepage renders every published transcript on an uncached visit.
+    context 'when more transcripts match than one page holds' do
+      let!(:sort_by) { 'title_asc' }
+
+      before { allow(described_class).to receive(:home_page_size).and_return(1) }
+
+      it 'returns one page of them' do
+        expect(described_class.get_for_home_page(params).size).to eq(1)
+      end
+    end
   end
 
   describe '#search' do
@@ -348,11 +361,15 @@ RSpec.describe Transcript, type: :model do
   end
 
   describe '.randomize_list' do
-    let(:query) { [1, 2, 3, 4, 5] }
+    # Random order is asked of the database rather than shuffled in Ruby: the
+    # homepage lists every published transcript, and loading them all to shuffle
+    # them was what made an uncached visit expensive.
+    it 'orders the query randomly and bounds it to one page' do
+      allow(described_class).to receive(:home_page_size).and_return(3)
+      query = described_class.where(id: [])
+      result = described_class.randomize_list(query)
 
-    it 'shuffles the query' do
-      expect(query).to receive(:shuffle)
-      described_class.randomize_list(query)
+      expect(result.to_sql).to include('ORDER BY RANDOM()', 'LIMIT 3')
     end
   end
 
@@ -617,6 +634,25 @@ describe 'the cached homepage listing' do
 
     expect { published.unpublish! }.not_to raise_error
     expect(Rails.cache.exist?(cache_key)).to be(false)
+  end
+
+  # `after_save :publish_if_needed` reaches publish! while the caller's save is still
+  # open, so clearing there would let a concurrent request cache the pre-commit rows
+  # for the whole 15-minute lifetime. The update path is what the CMS uses.
+  it 'is cleared only once the enclosing transaction commits', :aggregate_failures do
+    cleared = false
+    allow(Rails.cache).to receive(:delete_matched).and_wrap_original do |original, *args|
+      cleared = true
+      original.call(*args)
+    end
+    described_class.get_for_home_page({})
+
+    ActiveRecord::Base.transaction do
+      transcript.update(publish: 1)
+      expect(cleared).to be(false)
+    end
+
+    expect(cleared).to be(true)
   end
 end
 end

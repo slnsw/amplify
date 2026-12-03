@@ -53,18 +53,32 @@ class Transcript < ApplicationRecord
   attribute :image_item_url_title, :string, default: 'View image in Library catalogue'
 
   after_save :process_speech_to_text_for_audio_file
+  after_commit :clear_cached_home_page
 
   def self.seconds_per_line
     5
   end
 
+  # The flag is set before the save: `after_commit` runs as soon as the write
+  # commits, which for a save with no enclosing transaction is inside `update!`.
   def publish!
+    @home_page_cache_stale = true
     update!(published_at: Time.current, publish: true)
-    self.class.clear_home_page_cache
   end
 
   def unpublish!
+    @home_page_cache_stale = true
     update!(published_at: nil, publish: false)
+  end
+
+  # Clearing the cache inside the save's transaction leaves a window: a concurrent
+  # homepage request repopulates it from the rows that are still the old ones, and
+  # that listing then survives its whole 15-minute lifetime. This runs once the new
+  # rows are visible.
+  def clear_cached_home_page
+    return unless @home_page_cache_stale
+
+    @home_page_cache_stale = false
     self.class.clear_home_page_cache
   end
 
@@ -224,16 +238,25 @@ class Transcript < ApplicationRecord
   def self.apply_sorting_to_query(query, sort, params)
     if sort.match(/title/i)
       arr = query.sort_by { |e| e.title.gsub(/\d+/) { |num| "#{num.length} #{num}" } }
-      sort == 'title_asc' ? arr : arr.reverse
+      ordered = sort == 'title_asc' ? arr : arr.reverse
+      ordered.first(home_page_size)
     else
       order = sort_string(params[:sort_by])
-      # if the order is nil, that means random
-      order ? query.order(order) : randomize_list(query)
+      # nil order means random, which the database can do without loading every row
+      order ? query.order(order).limit(home_page_size) : randomize_list(query)
     end
   end
 
   def self.randomize_list(query)
-    query.shuffle
+    query.order(Arel.sql('RANDOM()')).limit(home_page_size)
+  end
+
+  # The homepage renders one page of items; `transcriptsPerPage` is what the project
+  # sets, and the same value the older `get_for_homepage` path paginated by.
+  def self.home_page_size
+    project = Project.getActive
+    configured = project && project[:data]['transcriptsPerPage'].to_i
+    configured.to_i.positive? ? configured : 500
   end
 
   def self.get_for_homepage(page = 1, options = {})
