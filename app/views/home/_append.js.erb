@@ -1,0 +1,4 @@
+<% if @transcripts.any? %>
+  $('.transcript_results__list').append("<%= j render(partial: 'home/transcript_items', locals: { transcripts: @transcripts }) %>");
+<% end %>
+$('#load-more').replaceWith("<%= j render(partial: 'home/load_more') %>");

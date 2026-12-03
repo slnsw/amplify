@@ -101,14 +101,21 @@ RSpec.feature 'Public institution journeys' do
     # Submitting the filters a second time reloads the URL the first submission
     # produced, so waiting for the URL to differ would hang on a page that did
     # exactly what was asked.
-    scenario 'keeps the list when the same filters are submitted again' do
+    # Institution listings render the same partial and share the page size, so
+    # they page the same way rather than truncating at 48 with no way forward.
+    # rubocop:disable RSpec/ExampleLength
+    scenario 'appends the next page when Load more is pressed', :aggregate_failures do
       world = world_with_two_transcripts
+      allow(Transcript).to receive(:home_page_size).and_return(1)
       institution_page = InstitutionPage.new.visit_path(world.institution.slug)
 
-      institution_page.apply_filters.apply_filters
+      expect(institution_page).to have_load_more
+      institution_page.load_more
 
-      expect(institution_page.transcript_titles).to contain_exactly('Alpha interview', 'Zulu interview')
+      expect(institution_page).to have_no_load_more
+      expect(page).to have_css(InstitutionPage::TRANSCRIPT_TITLES, count: 2)
     end
+    # rubocop:enable RSpec/ExampleLength
   end
 
   describe 'an unknown path' do

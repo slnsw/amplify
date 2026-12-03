@@ -85,5 +85,15 @@ RSpec.describe InstitutionsController, type: :controller do
         expect(response).to have_http_status(:not_found)
       end
     end
+
+    # The Load more append is a js request to the same action. Anything else is
+    # still refused; only js joins html.
+    context 'when requested format is js' do
+      it 'answers it rather than 404' do
+        get :index, params: { path: institution.slug, page: 2, seed: 'abc', format: :js }
+
+        expect(response).to be_successful
+      end
+    end
   end
 end

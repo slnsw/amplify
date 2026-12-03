@@ -33,6 +33,57 @@ RSpec.feature 'Home page', :js do
     expect(page).not_to have_text(world.transcript.title)
   end
 
+  # The button has to append to what is already on the page and then disappear;
+  # a page that replaced its list would still show two titles.
+  # rubocop:disable RSpec/ExampleLength
+  scenario 'appends the next page when Load more is pressed', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    home = HomePage.new.visit_path
+
+    expect(home.transcript_titles.size).to eq(1)
+    expect(home).to have_load_more
+
+    home.load_more
+
+    expect(home).to have_no_load_more
+    expect(page).to have_css('.transcript_item__title', count: 2)
+  end
+
+  # Two clicks before the first response lands must not request page two twice,
+  # which would append the same rows twice.
+  scenario 'ignores a second click while the next page is loading', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    HomePage.new.visit_path
+
+    page.execute_script("$('[data-load-more]').trigger('click'); $('[data-load-more]').trigger('click');")
+
+    expect(page).to have_css('.transcript_item__title', count: 2)
+  end
+
+  # Without JavaScript the button is an ordinary link, so page two has to render
+  # from the server rather than depend on the append script.
+  scenario 'serves page two on the server for a visitor without JavaScript', :aggregate_failures, js: false do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+
+    visit root_path(page: 2, seed: 'abc')
+
+    expect(page).to have_css('.transcript_item__title', count: 1)
+    expect(page).to have_no_css('#load-more')
+  end
+  # rubocop:enable RSpec/ExampleLength
+
   private
 
   # The tag's `src` property, which the browser resolves to an absolute URL.

@@ -80,6 +80,12 @@ RSpec.describe HomeController, type: :controller do
       expect(TranscriptService).to have_received(:home_page_listing)
         .with(hash_including(page: 2, seed: 'abc'))
     end
+
+    it 'answers a js request' do
+      get :index, params: { page: 2, seed: 'abc', format: :js }
+
+      expect(response).to be_successful
+    end
   end
 
   describe '#index with rendered views (hero content url=nil guard)' do

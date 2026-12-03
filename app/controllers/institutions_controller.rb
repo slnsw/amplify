@@ -82,6 +82,6 @@ class InstitutionsController < ApplicationController
   end
 
   def filter_requests
-    head :not_found if params[:format] && params[:format] != 'html'
+    head :not_found if params[:format].present? && %w[html js].exclude?(params[:format])
   end
 end
