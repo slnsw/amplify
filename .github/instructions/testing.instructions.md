@@ -61,7 +61,7 @@ Stubbing `Pathname#realpath` needs `and_wrap_original` with a check on `original
 
 Jobs run inline only for examples tagged `sidekiq: true`, which `spec/support/sidekiqs.rb` wraps in `Sidekiq::Testing.inline!`. An untagged example leaves the job in the test queue, so a spec asserting on a job's effects needs the tag; the rest of the job conventions are in `jobs.instructions.md`.
 
-`.rspec` requires `rails_helper` for *every* spec file, so a staging run boots Rails like any other; `deploy-and-staging.instructions.md` carries what that needs locally and why not to restructure `.rspec`.
+`.rspec` requires `rails_helper` for *every* spec file, so a staging run boots Rails like any other; `deploy-and-staging.instructions.md` carries the local `amplify_test` database that run needs, and `copilot-review-false-positives.instructions.md` carries why `.rspec` must not be special-cased.
 
 `spec/spec_helper.rb` sets `DISABLE_BOOTSNAP_COMPILE_CACHE` because Ruby 3.4.13, SimpleCov and bootsnap's iseq cache raise `should not compile with coverage`. Do not "fix" that by disabling bootsnap entirely; on a branch cut before that line existed, export `DISABLE_BOOTSNAP=1` instead.
 
@@ -83,7 +83,7 @@ A new spec file reshuffles the random order, so a latent order dependency can ap
 
 A synthetic example group registers itself with `RSpec.world`. `RSpec::Core::ExampleGroup.describe` inside an example adds a group that stays for the rest of the process, so the example set and the totals then depend on whether that spec ran. Delete it from `RSpec.world.example_groups` and from `filtered_examples`, and reset `@example_count`. The run's filters apply to it too, which leaves its example unrun with a `nil` status — reading as "the hook never fired" — so add it to `filtered_examples` before running it.
 
-`after` hooks run in reverse registration order, so a probe registered in a later-loaded support file runs *before* the hook it means to observe — which is what lets it report "no browser started" while that hook is about to start one. `spec/rails_helper.rb` requires `spec/support/**/*.rb` in sorted order and the `:js` hook is registered in `spec/support/features/javascript_errors.rb`, so a probe in a file that sorts after it, such as `spec/support/zz_probe.rb`, measures before that hook fires; measuring in the spec itself is the alternative.
+`after` hooks run in reverse registration order, so a probe registered in a later-loaded support file runs *before* the hook it means to observe. The `:js` hook that starts a browser is the `visit '/'` in `spec/support/capybara.rb`, and `spec/rails_helper.rb` requires `spec/support/**/*.rb` in sorted order, so a probe in a file that sorts after `capybara.rb`, such as `spec/support/zz_probe.rb`, measures before that hook fires; measuring in the spec itself is the alternative.
 
 ## Continuous integration
 
