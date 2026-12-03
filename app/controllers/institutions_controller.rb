@@ -37,13 +37,23 @@ class InstitutionsController < ApplicationController
   def load_collections
     collection = Collection.published.order(title: :asc)
     if params_list[:collection_id]
-      @collection = [collection.find_by(uid: params_list[:collection_id])]
-      @build_params[:collections] = [@collection.first.title]
+      load_requested_collection(collection)
     else
       @collection = collection
                     .joins(:institution)
                     .where('institutions.slug in (?)', params_list[:institution_id])
     end
+  end
+
+  # An unknown or unpublished uid used to reach `nil.title` and answer 500. A
+  # collection that cannot be found is a 404, which `exception_handler` renders from
+  # RecordNotFound, the way an unknown institution slug already is.
+  def load_requested_collection(collection)
+    requested = collection.find_by(uid: params_list[:collection_id])
+    raise ActiveRecord::RecordNotFound, "collection #{params_list[:collection_id].inspect}" if requested.nil?
+
+    @collection = [requested]
+    @build_params[:collections] = [requested.title]
   end
 
   def load_institution_footer

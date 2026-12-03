@@ -125,6 +125,29 @@ RSpec.feature 'Public institution journeys' do
       expect(page.status_code).to eq(404)
       expect(page).to have_css('.exception[data-status="404"]')
     end
+
+    # The institution resolves and only the collection does not, which is the shape
+    # a stale inbound link takes. This reached `nil.title` and answered 500 in
+    # production; a missing collection is a 404 like a missing institution.
+    scenario 'renders the 404 page for an unknown collection of a real institution', :aggregate_failures do
+      world = build_content_world
+
+      visit "/#{world.institution.slug}/definitely-not-a-collection"
+
+      expect(page.status_code).to eq(404)
+      expect(page).to have_css('.exception[data-status="404"]')
+    end
+
+    # Unpublishing is the other way a collection uid stops resolving, and it must read
+    # as "gone" rather than as a fault.
+    scenario 'renders the 404 page for an unpublished collection', :aggregate_failures do
+      world = build_content_world(collection_published: false)
+
+      visit "/#{world.institution.slug}/#{world.collection.uid}"
+
+      expect(page.status_code).to eq(404)
+      expect(page).to have_css('.exception[data-status="404"]')
+    end
   end
 
   # A second collection in the same institution with its own published item. Built
