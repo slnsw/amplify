@@ -1,0 +1,8 @@
+<% if @more %>
+  <div class="load-more" id="load-more">
+    <%= link_to 'Load more',
+                home_page_url(@page + 1),
+                class: 'button load-more__button',
+                data: { load_more: '', url: "#{home_page_url(@page + 1)}&format=js" } %>
+  </div>
+<% end %>

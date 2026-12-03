@@ -68,4 +68,27 @@ RSpec.describe 'config/initializers/bugsnag.rb', type: :initializer do
       expect { load_initializer }.not_to change(configuration, :release_stage)
     end
   end
+
+  describe 'the errors it discards' do
+    # The catch-all route turns every unknown path into a lookup by slug, so bot
+    # traffic arrives as RecordNotFound. Run through the middleware Bugsnag itself
+    # uses, so this fails if the configuration stops naming the class.
+    def discarded?(exception)
+      report = Bugsnag::Report.new(exception, configuration)
+      Bugsnag::Middleware::DiscardErrorClass.new(->(_report) {}).call(report)
+      report.ignore?
+    end
+
+    it 'drops a record that was not found' do
+      load_initializer
+
+      expect(discarded?(ActiveRecord::RecordNotFound.new('no such institution'))).to be(true)
+    end
+
+    it 'keeps every other error' do
+      load_initializer
+
+      expect(discarded?(StandardError.new('something broke'))).to be(false)
+    end
+  end
 end

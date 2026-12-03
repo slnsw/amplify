@@ -13,13 +13,18 @@ class InstitutionsController < ApplicationController
   include HomeSearch
 
   def index
-    @transcripts = TranscriptService.search(@build_params)
+    assign_home_page_listing
     @themes = Theme.order(name: :asc)
     @sort_list = SortList.list
     @form_url = institution_path(path: params[:path])
     @disabled = true
 
     load_institution_footer
+
+    respond_to do |format|
+      format.html
+      format.js
+    end
   end
 
   private
@@ -37,13 +42,23 @@ class InstitutionsController < ApplicationController
   def load_collections
     collection = Collection.published.order(title: :asc)
     if params_list[:collection_id]
-      @collection = [collection.find_by(uid: params_list[:collection_id])]
-      @build_params[:collections] = [@collection.first.title]
+      load_requested_collection(collection)
     else
       @collection = collection
                     .joins(:institution)
                     .where('institutions.slug in (?)', params_list[:institution_id])
     end
+  end
+
+  # An unknown or unpublished uid used to reach `nil.title` and answer 500. A
+  # collection that cannot be found is a 404, which `exception_handler` renders from
+  # RecordNotFound, the way an unknown institution slug already is.
+  def load_requested_collection(collection)
+    requested = collection.find_by(uid: params_list[:collection_id])
+    raise ActiveRecord::RecordNotFound, "collection #{params_list[:collection_id].inspect}" if requested.nil?
+
+    @collection = [requested]
+    @build_params[:collections] = [requested.title]
   end
 
   def load_institution_footer
@@ -67,6 +82,6 @@ class InstitutionsController < ApplicationController
   end
 
   def filter_requests
-    head :not_found if params[:format] && params[:format] != 'html'
+    head :not_found if params[:format].present? && %w[html js].exclude?(params[:format])
   end
 end

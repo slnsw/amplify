@@ -10,13 +10,14 @@ class HomeController < ApplicationController
   include HomeSearch
 
   def index
-  end
+    assign_home_page_listing
+    @themes = Theme.order(name: :asc)
+    @sort_list = SortList.list
+    @form_url = root_path
 
-  # def index
-  #   @build_params = build_params
-  #   @transcripts = TranscriptService.search(build_params)
-  #   @themes = Theme.order(name: :asc)
-  #   @sort_list = SortList.list
-  #   @form_url = root_path
-  # end
+    respond_to do |format|
+      format.html
+      format.js
+    end
+  end
 end

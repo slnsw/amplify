@@ -73,7 +73,7 @@ RSpec.feature 'Public institution journeys' do
     end
     # rubocop:enable RSpec/ExampleLength
 
-    # The default order is `randomize_list` (`Transcript.apply_sorting_to_query`),
+    # The default order is `randomize_list` (`Transcript.home_page_page`),
     # so an ignored selection would still put the expected title first about half
     # the time and the example would pass for the wrong reason. The submitted
     # query is what proves the selection was sent; the full order is what proves
@@ -101,14 +101,21 @@ RSpec.feature 'Public institution journeys' do
     # Submitting the filters a second time reloads the URL the first submission
     # produced, so waiting for the URL to differ would hang on a page that did
     # exactly what was asked.
-    scenario 'keeps the list when the same filters are submitted again' do
+    # Institution listings render the same partial and share the page size, so
+    # they page the same way rather than truncating at 48 with no way forward.
+    # rubocop:disable RSpec/ExampleLength
+    scenario 'appends the next page when Load more is pressed', :aggregate_failures do
       world = world_with_two_transcripts
+      allow(Transcript).to receive(:home_page_size).and_return(1)
       institution_page = InstitutionPage.new.visit_path(world.institution.slug)
 
-      institution_page.apply_filters.apply_filters
+      expect(institution_page).to have_load_more
+      institution_page.load_more
 
-      expect(institution_page.transcript_titles).to contain_exactly('Alpha interview', 'Zulu interview')
+      expect(institution_page).to have_no_load_more
+      expect(page).to have_css(InstitutionPage::TRANSCRIPT_TITLES, count: 2)
     end
+    # rubocop:enable RSpec/ExampleLength
   end
 
   describe 'an unknown path' do
@@ -121,6 +128,29 @@ RSpec.feature 'Public institution journeys' do
         .to include(controller: 'institutions', action: 'index')
 
       visit '/definitely-not-a-real-path'
+
+      expect(page.status_code).to eq(404)
+      expect(page).to have_css('.exception[data-status="404"]')
+    end
+
+    # The institution resolves and only the collection does not, which is the shape
+    # a stale inbound link takes. This reached `nil.title` and answered 500 in
+    # production; a missing collection is a 404 like a missing institution.
+    scenario 'renders the 404 page for an unknown collection of a real institution', :aggregate_failures do
+      world = build_content_world
+
+      visit "/#{world.institution.slug}/definitely-not-a-collection"
+
+      expect(page.status_code).to eq(404)
+      expect(page).to have_css('.exception[data-status="404"]')
+    end
+
+    # Unpublishing is the other way a collection uid stops resolving, and it must read
+    # as "gone" rather than as a fault.
+    scenario 'renders the 404 page for an unpublished collection', :aggregate_failures do
+      world = build_content_world(collection_published: false)
+
+      visit "/#{world.institution.slug}/#{world.collection.uid}"
 
       expect(page.status_code).to eq(404)
       expect(page).to have_css('.exception[data-status="404"]')

@@ -18,4 +18,5 @@
 <%= render partial: 'home/filters', locals: { extended_controls: true }  %>
 <section id="transcript-results">
   <%= render partial: 'home/transcript_list', locals: { transcripts: (@transcripts || []) } %>
+  <%= render 'home/load_more' %>
 </section>

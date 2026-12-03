@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'document_waits'
+require_relative 'load_more'
 
 # Selectors and navigation for the public institution landing page
 # (`/:institution_slug`). It deliberately has no assertions and no
@@ -10,6 +11,8 @@ class InstitutionPage
   include ListTexts
 
   include DocumentWaits
+
+  include LoadMore
 
   OG_TITLE = 'meta[property="og:title"]'
   HERO_TITLE = '.main_hero__title'

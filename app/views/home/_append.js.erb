@@ -1,0 +1,23 @@
+<% if @continuation_expired %>
+// The seed outlived the windows this application issued, so this page cannot
+// continue the listing. Reload and start a fresh one rather than appending a
+// different shuffle onto what the visitor is reading.
+window.location.reload();
+<% else %>
+var list = document.querySelector('.transcript_results__list');
+var previous = list ? list.children.length : 0;
+$(list).append("<%= j render(partial: 'home/transcript_items', locals: { transcripts: @transcripts }) %>");
+// Browsers without `object-fit` have their thumbnails rewritten once on ready, so
+// rows appended after that keep their `<img>` and render stretched. Re-run it here,
+// before focus moves, so the appended rows match the ones already on the page.
+if (window.legacyThumbnails) window.legacyThumbnails();
+// Replacing the button removes the focused element, so a keyboard user would
+// lose their place. Move focus to the first row that was just appended.
+var buttonFocused = document.activeElement === document.querySelector('[data-load-more]');
+$('#load-more').replaceWith("<%= j render(partial: 'home/load_more') %>");
+if (buttonFocused) {
+  var firstNew = list && list.children[previous];
+  var $target = firstNew ? $(firstNew) : $('.transcript_results').attr('tabindex', '-1');
+  $target.trigger('focus');
+}
+<% end %>

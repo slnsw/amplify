@@ -33,6 +33,135 @@ RSpec.feature 'Home page', :js do
     expect(page).not_to have_text(world.transcript.title)
   end
 
+  # The button has to append to what is already on the page and then disappear;
+  # a page that replaced its list would still show two titles.
+  # rubocop:disable RSpec/ExampleLength
+  scenario 'appends the next page when Load more is pressed', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    home = HomePage.new.visit_path
+
+    expect(home.transcript_titles.size).to eq(1)
+    expect(home).to have_load_more
+
+    home.load_more
+
+    expect(home).to have_no_load_more
+    expect(page).to have_css('.transcript_item__title', count: 2)
+  end
+
+  # `legacyThumbnails` rewrites an `<img>` into a background-image div for browsers
+  # without `object-fit`, and it ran once on ready - so the rows Load more appended
+  # kept their `<img>` and rendered stretched in those browsers. Overriding the
+  # feature test is how a browser without `object-fit` is available here.
+  scenario 'applies the object-fit fallback to appended thumbnails', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    home = HomePage.new.visit_path
+
+    page.execute_script('window.Modernizr = { testProp: function() { return false; } };')
+    home.load_more
+
+    expect(page).to have_css('a.transcript_item[title="Zulu transcript"] .transcript_item__image.object-fit-compat')
+    expect(page).to have_no_css('a.transcript_item[title="Zulu transcript"] img.transcript_item__image')
+  end
+
+  # A Cmd/Ctrl-click means "open this in a new tab". The handler cancels the default
+  # navigation for every click it sees, so without a guard that gesture does nothing:
+  # the href is never followed and the list is appended in the current tab instead.
+  # The href is lifted for the duration of the check so no tab opens and what is
+  # asserted is the handler's decision rather than the driver's navigation.
+  scenario 'leaves a modified click to the browser' do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    HomePage.new.visit_path
+
+    default_prevented = page.evaluate_script(<<~JS)
+      (function () {
+        var link = document.querySelector('[data-load-more]');
+        var href = link.getAttribute('href');
+        link.removeAttribute('href');
+        var event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+        link.dispatchEvent(event);
+        link.setAttribute('href', href);
+        return event.defaultPrevented;
+      })();
+    JS
+
+    expect(default_prevented).to be(false)
+  end
+
+  # Two clicks before the first response lands must not request page two twice,
+  # which would append the same rows twice.
+  scenario 'ignores a second click while the next page is loading', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    HomePage.new.visit_path
+
+    page.execute_script("$('[data-load-more]').trigger('click'); $('[data-load-more]').trigger('click');")
+    wait_for_ajax_settle
+
+    expect(page).to have_css('.transcript_item__title', count: 2)
+  end
+
+  # An explicit `.html` must not survive into the data URL: the path's format
+  # wins over the query parameter, so jQuery would receive HTML instead of JS.
+  scenario 'does not carry an explicit html format into the Load more URL', :aggregate_failures, js: false do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+
+    visit '/home.html'
+
+    expect(page.find('[data-load-more]')[:href]).not_to include('.html')
+  end
+
+  # Keyboard users must not lose their place when the focused button is replaced.
+  scenario 'moves focus into the appended transcripts', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    HomePage.new.visit_path
+
+    page.execute_script("document.querySelector('[data-load-more]').focus();")
+    page.execute_script("document.querySelector('[data-load-more]').click();")
+
+    expect(page).to have_css('.transcript_item__title', count: 2)
+    expect(page.evaluate_script('document.activeElement.className')).to include('transcript_item')
+  end
+
+  # Without JavaScript the button is an ordinary link, so page two has to render
+  # from the server rather than depend on the append script.
+  scenario 'serves page two on the server for a visitor without JavaScript', :aggregate_failures, js: false do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive_messages(home_page_size: 1, issued_home_page_seed?: true)
+
+    visit root_path(page: 2, seed: 'abc')
+
+    expect(page).to have_css('.transcript_item__title', count: 1)
+    expect(page).to have_no_css('#load-more')
+  end
+  # rubocop:enable RSpec/ExampleLength
+
   private
 
   # The tag's `src` property, which the browser resolves to an absolute URL.

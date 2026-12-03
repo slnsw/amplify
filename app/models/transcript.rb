@@ -52,20 +52,39 @@ class Transcript < ApplicationRecord
   attribute :audio_item_url_title, :string, default: 'View audio in Library catalogue'
   attribute :image_item_url_title, :string, default: 'View image in Library catalogue'
 
+  before_destroy :mark_home_page_cache_stale
   after_save :process_speech_to_text_for_audio_file
+  after_commit :clear_cached_home_page
 
   def self.seconds_per_line
     5
   end
 
+  # The flag is set before the save: `after_commit` runs as soon as the write
+  # commits, which for a save with no enclosing transaction is inside `update!`.
   def publish!
+    mark_home_page_cache_stale
     update!(published_at: Time.current, publish: true)
-    Rails.cache.delete_if {|k, v| k =~ "#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page" }
   end
 
   def unpublish!
+    mark_home_page_cache_stale
     update!(published_at: nil, publish: false)
-    Rails.cache.delete_if {|k, v| k =~ "#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page" }
+  end
+
+  def mark_home_page_cache_stale
+    @home_page_cache_stale = true
+  end
+
+  # Clearing the cache inside the save's transaction leaves a window: a concurrent
+  # homepage request repopulates it from the rows that are still the old ones, and
+  # that listing then survives its whole 15-minute lifetime. This runs once the new
+  # rows are visible.
+  def clear_cached_home_page
+    return unless @home_page_cache_stale
+
+    @home_page_cache_stale = false
+    self.class.clear_home_page_cache
   end
 
   def transcription_conventions
@@ -144,10 +163,12 @@ class Transcript < ApplicationRecord
 
   def self.sort_string(sort)
     sort_options = {
-      'title_asc' => 'transcripts.title asc, transcripts.id asc',
-      'title_desc' => 'transcripts.title desc, transcripts.id desc',
-      'percent_completed_desc' => 'transcripts.percent_completed desc, transcripts.percent_edited desc',
-      'percent_completed_asc' => 'transcripts.percent_completed asc, transcripts.percent_edited',
+      'title_asc' => "#{NATURAL_TITLE_KEY} asc, transcripts.id asc",
+      'title_desc' => "#{NATURAL_TITLE_KEY} desc, transcripts.id desc",
+      'percent_completed_desc' =>
+        'transcripts.percent_completed desc, transcripts.percent_edited desc, transcripts.id asc',
+      'percent_completed_asc' =>
+        'transcripts.percent_completed asc, transcripts.percent_edited, transcripts.id asc',
       'duration_asc' => 'transcripts.duration asc, transcripts.id',
       'duration_desc' => 'transcripts.duration desc, transcripts.id desc',
       'collection_id_asc' => 'collections.title asc, transcripts.id'
@@ -156,12 +177,72 @@ class Transcript < ApplicationRecord
   end
 
   def self.get_for_home_page(params)
-    Rails.cache.fetch("#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page:#{Digest::SHA1.hexdigest(params.to_s)}", expires_in: 15.minutes) do
-      sort = params[:sort_by].to_s
-      query = build_base_query_for_home_page
-      query = apply_filters_to_query(query, params)
-      apply_sorting_to_query(query, sort, params)
+    home_page_listing(params)[:items]
+  end
+
+  def self.home_page_number(params)
+    params[:page].to_s.to_i.clamp(1, HOME_PAGE_MAX)
+  end
+
+  # One page of the listing and whether another exists, cached together so the
+  # "Load more" button cannot disagree with the rows the visitor was served.
+  def self.home_page_listing(params)
+    seed = params[:seed].presence || home_page_seed
+    page = home_page_number(params)
+    key = home_page_cache_key(params.merge(seed: seed, page: page))
+
+    Rails.cache.fetch(key, expires_in: HOME_PAGE_CACHE_TTL) do
+      query = apply_filters_to_query(build_base_query_for_home_page, params)
+      items, more = home_page_page(query, params, page: page, seed: seed)
+      { items: items, more: more }
     end
+  end
+
+  # Every cached homepage listing sits under this prefix, so the entries a bump
+  # supersedes are identifiable from their name even though nothing deletes them.
+  HOME_PAGE_CACHE_PREFIX = "#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page".freeze
+
+  # The token every entry key embeds. Not an entry itself: nothing reads it with a TTL.
+  HOME_PAGE_CACHE_VERSION_KEY = "#{HOME_PAGE_CACHE_PREFIX}:version".freeze
+
+  # What keys are built from before anything has ever been invalidated.
+  HOME_PAGE_CACHE_DEFAULT_VERSION = '0'
+
+  # One window for both the cache entry and the ordering seed, so the order a
+  # visitor pages through is the order that was cached for them.
+  HOME_PAGE_CACHE_TTL = 15.minutes
+  HOME_PAGE_DEFAULT_SIZE = 48
+  # Bounds a page number from the query string: beyond this the offset is past
+  # anything the listing holds, and a huge value overflows Array#slice.
+  HOME_PAGE_MAX = 10_000
+
+  def self.home_page_cache_key(params)
+    "#{HOME_PAGE_CACHE_PREFIX}:#{home_page_cache_version}:#{Digest::SHA1.hexdigest(params.to_s)}"
+  end
+
+  def self.home_page_cache_version
+    Rails.cache.read(HOME_PAGE_CACHE_VERSION_KEY) || HOME_PAGE_CACHE_DEFAULT_VERSION
+  end
+
+  # Invalidate by moving every key forward rather than by deleting entries:
+  # `delete_matched` is a SCAN over the whole keyspace, and publish, unpublish and
+  # destroy each issued one, so a bulk publish issued a scan per record. The
+  # superseded entries are left to expire on HOME_PAGE_CACHE_TTL.
+  #
+  # The token is minted, never derived from anything already stored. Reading the
+  # token and writing back a successor is not atomic, and a writer that read before
+  # another invalidation landed would put the older token back afterwards — making
+  # the entries cached under it reachable again. A minted token was never in force
+  # before this call, so nothing can be cached under it.
+  #
+  # Written through `Rails.cache.write` rather than a store-specific primitive, and
+  # without an expiry: a store that serialises its values - redis_cache_store does -
+  # cannot read back a value written by something that bypasses that, and a token
+  # that lapsed would name entries cached before the first invalidation.
+  def self.clear_home_page_cache
+    token = SecureRandom.hex(8)
+    Rails.cache.write(HOME_PAGE_CACHE_VERSION_KEY, token, expires_in: nil)
+    token
   end
 
   def self.build_base_query_for_home_page
@@ -193,10 +274,16 @@ class Transcript < ApplicationRecord
     query
   end
 
+  # `EXISTS` rather than a join: a collection tagged with two of the selected
+  # themes used to emit one row per matching tag, so LIMIT/OFFSET counted the
+  # same transcript twice and a page could hold fewer items than it promised.
   def self.apply_theme_filter(query, themes)
-    query.joins(
-      'inner join taggings on taggings.taggable_id = collections.id inner join tags on tags.id =  taggings.tag_id'
-    ).where(tags: { name: themes })
+    query.where(
+      'EXISTS (SELECT 1 FROM taggings INNER JOIN tags ON tags.id = taggings.tag_id ' \
+      "WHERE taggings.taggable_type = 'Collection' AND taggings.taggable_id = collections.id " \
+      'AND taggings.context = :context AND tags.name IN (:themes))',
+      { context: 'themes', themes: themes }
+    )
   end
 
   def self.apply_search_filter(query, search_term)
@@ -206,31 +293,79 @@ class Transcript < ApplicationRecord
     )
   end
 
-  def self.apply_sorting_to_query(query, sort, params)
-    if sort.match(/title/i)
-      arr = query.sort_by { |e| e.title.gsub(/\d+/) { |num| "#{num.length} #{num}" } }
-      sort == 'title_asc' ? arr : arr.reverse
-    else
-      order = sort_string(params[:sort_by])
-      # if the order is nil, that means random
-      order ? query.order(order) : randomize_list(query)
-    end
+  # A tokenised view of the title, so digit runs sort numerically ("Track 2"
+  # before "Track 10"). A run is encoded as a fixed-width length prefix plus its
+  # digits with leading zeros removed, so runs longer than any pad width still
+  # order by magnitude. Inline because `db/schema.rb` cannot carry the function a
+  # `create_function` migration would need, and CI builds the test database from
+  # that schema. `.to_a` keeps a relation out of the cache: it would marshal as SQL.
+  NATURAL_TITLE_KEY = <<~SQL.squish.freeze
+    (SELECT string_agg(CASE WHEN token[1] ~ '^[0-9]+$'
+                            THEN lpad(length(ltrim(token[1], '0'))::text, 10, '0') || ltrim(token[1], '0')
+                            ELSE token[1] END, '' ORDER BY ord)
+       FROM regexp_matches(transcripts.title, '([0-9]+|[^0-9]+)', 'g') WITH ORDINALITY AS tokens(token, ord))
+  SQL
+
+  # Asking for one row beyond the page answers "is there another page" without a
+  # second query.
+  def self.home_page_page(query, params, page:, seed:)
+    offset = (page - 1) * home_page_size
+    rows = home_page_rows(query, params, offset: offset, seed: seed)
+    [rows.first(home_page_size), rows.size > home_page_size]
   end
 
-  def self.randomize_list(query)
-    query.shuffle
+  # `sort_string` only ever returns a value from its fixed map, never a request
+  # parameter, which is why the raw `order` may go through `Arel.sql`.
+  def self.home_page_rows(query, params, offset:, seed:)
+    order = sort_string(params[:sort_by])
+    return randomize_list(query, seed: seed, offset: offset, limit: home_page_size + 1).to_a if order.nil?
+
+    query.order(Arel.sql(order)).offset(offset).limit(home_page_size + 1).to_a
+  end
+
+  def self.randomize_list(query, seed: home_page_seed, offset: 0, limit: home_page_size)
+    query.order(seeded_random_order(seed)).offset(offset).limit(limit)
+  end
+
+  # A shuffle that survives pagination: every page of one window hashes the same
+  # seed into the order, so page two continues page one instead of re-rolling it.
+  def self.seeded_random_order(seed)
+    Arel.sql("md5(transcripts.id::text || #{ActiveRecord::Base.connection.quote(seed.to_s)})")
+  end
+
+  def self.home_page_seed(time = Time.current)
+    Digest::SHA1.hexdigest("home-page:#{time.to_i / HOME_PAGE_CACHE_TTL.to_i}")
+  end
+
+  # A client may only continue a window this application issued: the current one
+  # and enough previous ones for a long paging session to finish. Anything else
+  # would mint a cache entry per arbitrary string.
+  SEED_WINDOWS_BACK = 2
+
+  def self.issued_home_page_seeds(time = Time.current)
+    (0..SEED_WINDOWS_BACK).map { |back| home_page_seed(time - (back * HOME_PAGE_CACHE_TTL)) }
+  end
+
+  def self.issued_home_page_seed?(seed)
+    issued_home_page_seeds.include?(seed.to_s)
+  end
+
+  # The homepage renders one page of items; `transcriptsPerPage` is what the project
+  # sets, and the same value the older `get_for_homepage` path paginated by.
+  def self.home_page_size
+    project = Project.getActive
+    configured = project && project[:data]['transcriptsPerPage'].to_i
+    configured.to_i.positive? ? configured : HOME_PAGE_DEFAULT_SIZE
   end
 
   def self.get_for_homepage(page = 1, options = {})
     page ||= 1
     str_order = sort_string(options)
-    project = Project.getActive
-    per_page = 500
-    per_page = project[:data]['transcriptsPerPage'].to_i if project && project[:data]['transcriptsPerPage']
+    per_page = home_page_size
     Rails.cache.fetch("#{ENV.fetch('PROJECT_ID', nil)}/transcripts/#{page}/#{per_page}/#{options[:order]}",
                       expires_in: 10.minutes) do
       query = base_homepage_query(page, per_page)
-      query = query.order(str_order) if str_order
+      query = query.order(Arel.sql(str_order)) if str_order
       query
     end
   end
@@ -279,11 +414,13 @@ class Transcript < ApplicationRecord
               )
   end
 
+  # The bulk-download API's batch, deliberately not `transcriptsPerPage`: that
+  # setting is the public page size, and this API's clients expect this batch.
+  TRANSCRIPT_FILES_PER_PAGE = 500
+
   def self.get_updated_after(date, page = 1, _options = {})
     page ||= 1
-    project = Project.getActive
-    per_page = 500
-    per_page = project[:data]['transcriptsPerPage'].to_i if project && project[:data]['transcriptsPerPage']
+    per_page = TRANSCRIPT_FILES_PER_PAGE
 
     Transcript
       .select('transcripts.*, COALESCE(collections.uid, \'\') AS collection_uid')
@@ -294,7 +431,7 @@ class Transcript < ApplicationRecord
         { project_uid: ENV.fetch('PROJECT_ID', nil), is_published: 1, update_after: date }
       )
       .distinct
-      .order('updated_at DESC')
+      .order('updated_at DESC, transcripts.id DESC')
       .paginate(page: page, per_page: per_page)
   end
 
