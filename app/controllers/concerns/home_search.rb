@@ -2,6 +2,10 @@
 module HomeSearch
   extend ActiveSupport::Concern
 
+  included do
+    helper_method :home_page_url
+  end
+
   private
 
   def sort_params
@@ -10,6 +14,7 @@ module HomeSearch
       :institution,
       :page,
       :per_page,
+      :seed,
       themes: [],
       collections: []
     ).reject { |_, v| v.blank? }
@@ -23,6 +28,35 @@ module HomeSearch
         value.first.blank? || value.first == '0'
       end
     end
+  end
+
+  # The page the visitor is on and the seed that fixes the order, resolved once so
+  # the listing and the "Load more" link cannot disagree about either. It merges
+  # into `@build_params` when a controller has already set it, because
+  # `InstitutionsController#load_institutions` injects the slug there.
+  def home_page_params
+    @home_page_params ||= (@build_params || build_params).to_h.symbolize_keys.merge(
+      seed: params[:seed].presence || Transcript.home_page_seed,
+      page: Transcript.home_page_number(params)
+    )
+  end
+
+  def home_page_listing
+    @home_page_listing ||= TranscriptService.home_page_listing(home_page_params)
+  end
+
+  # Both public listings render the same partial and page size, so the state it
+  # reads is assigned in one place.
+  def assign_home_page_listing
+    @build_params = home_page_params
+    @transcripts = home_page_listing[:items]
+    @more = home_page_listing[:more]
+    @page = @build_params[:page]
+    @seed = @build_params[:seed]
+  end
+
+  def home_page_url(page)
+    "#{request.path}?#{home_page_params.merge(page: page).to_query}"
   end
 
   def load_institutions

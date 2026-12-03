@@ -9,7 +9,7 @@ RSpec.describe InstitutionsController, type: :controller do
 
     before do
       allow(controller).to receive(:build_params).and_return({})
-      allow(TranscriptService).to receive(:search).and_return(transcripts)
+      allow(TranscriptService).to receive(:home_page_listing).and_return(items: transcripts, more: false)
       allow(Theme).to receive(:order).and_return([])
       allow(SortList).to receive(:list).and_return([])
       allow(Institution).to receive_message_chain(:friendly, :find).and_return(institution) # rubocop:disable RSpec/MessageChain
@@ -65,6 +65,17 @@ RSpec.describe InstitutionsController, type: :controller do
 
       it 'assigns @collection as a relation (possibly empty)' do
         expect(assigns(:collection)).to be_a(ActiveRecord::Relation)
+      end
+    end
+
+    context 'when a page and seed are given' do
+      before { allow(TranscriptService).to receive(:home_page_listing).and_return(items: [], more: false) }
+
+      it 'passes them through to the listing' do
+        get :index, params: { path: institution.slug, page: 2, seed: 'abc' }
+
+        expect(TranscriptService).to have_received(:home_page_listing)
+          .with(hash_including(page: 2, seed: 'abc'))
       end
     end
 
