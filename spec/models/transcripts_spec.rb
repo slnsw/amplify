@@ -197,6 +197,7 @@ RSpec.describe Transcript, type: :model do
       expect(described_class.home_page_number(page: '0')).to eq(1)
       expect(described_class.home_page_number(page: '-3')).to eq(1)
       expect(described_class.home_page_number(page: 'abc')).to eq(1)
+      expect(described_class.home_page_number(page: { evil: 'x' })).to eq(1)
     end
   end
 
@@ -258,8 +259,8 @@ RSpec.describe Transcript, type: :model do
       end
 
       it 'reports more on page one and none on the last page', :aggregate_failures do
-        expect(described_class.home_page_more?(sort_by: '', seed: 'abc', page: 1)).to be(true)
-        expect(described_class.home_page_more?(sort_by: '', seed: 'abc', page: 2)).to be(false)
+        expect(described_class.home_page_listing(sort_by: '', seed: 'abc', page: 1)[:more]).to be(true)
+        expect(described_class.home_page_listing(sort_by: '', seed: 'abc', page: 2)[:more]).to be(false)
       end
 
       it 'returns nothing for a page past the end' do

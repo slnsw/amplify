@@ -72,10 +72,10 @@ RSpec.describe InstitutionsController, type: :controller do
       before { allow(TranscriptService).to receive(:home_page_listing).and_return(items: [], more: false) }
 
       it 'passes them through to the listing' do
-        get :index, params: { path: institution.slug, page: 2, seed: 'abc' }
+        get :index, params: { path: institution.slug, page: 2, seed: 'b' * 40 }
 
         expect(TranscriptService).to have_received(:home_page_listing)
-          .with(hash_including(page: 2, seed: 'abc'))
+          .with(hash_including(page: 2, seed: 'b' * 40))
       end
     end
 
@@ -90,7 +90,7 @@ RSpec.describe InstitutionsController, type: :controller do
     # still refused; only js joins html.
     context 'when requested format is js' do
       it 'answers it rather than 404' do
-        get :index, params: { path: institution.slug, page: 2, seed: 'abc', format: :js }
+        get :index, params: { path: institution.slug, page: 2, seed: 'b' * 40, format: :js }
 
         expect(response).to be_successful
       end

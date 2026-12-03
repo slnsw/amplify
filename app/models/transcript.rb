@@ -173,12 +173,8 @@ class Transcript < ApplicationRecord
     home_page_listing(params)[:items]
   end
 
-  def self.home_page_more?(params)
-    home_page_listing(params)[:more]
-  end
-
   def self.home_page_number(params)
-    [params[:page].to_i, 1].max
+    [params[:page].to_s.to_i, 1].max
   end
 
   # One page of the listing and whether another exists, cached together so the

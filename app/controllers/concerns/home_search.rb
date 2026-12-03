@@ -36,9 +36,16 @@ module HomeSearch
   # `InstitutionsController#load_institutions` injects the slug there.
   def home_page_params
     @home_page_params ||= (@build_params || build_params).to_h.symbolize_keys.merge(
-      seed: params[:seed].presence || Transcript.home_page_seed,
+      seed: home_page_seed_param,
       page: Transcript.home_page_number(params)
     )
+  end
+
+  # Only a seed this application generated continues a listing; anything else
+  # starts a fresh window rather than minting a cache entry per arbitrary string.
+  def home_page_seed_param
+    given = params[:seed].to_s
+    given.match?(/\A\h{40}\z/) ? given : Transcript.home_page_seed
   end
 
   def home_page_listing

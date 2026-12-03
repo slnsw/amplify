@@ -73,7 +73,7 @@ RSpec.feature 'Public institution journeys' do
     end
     # rubocop:enable RSpec/ExampleLength
 
-    # The default order is `randomize_list` (`Transcript.apply_sorting_to_query`),
+    # The default order is `randomize_list` (`Transcript.home_page_page`),
     # so an ignored selection would still put the expected title first about half
     # the time and the example would pass for the wrong reason. The submitted
     # query is what proves the selection was sent; the full order is what proves
