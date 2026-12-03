@@ -83,7 +83,7 @@ A new spec file reshuffles the random order, so a latent order dependency can ap
 
 A synthetic example group registers itself with `RSpec.world`. `RSpec::Core::ExampleGroup.describe` inside an example adds a group that stays for the rest of the process, so the example set and the totals then depend on whether that spec ran. Delete it from `RSpec.world.example_groups` and from `filtered_examples`, and reset `@example_count`. The run's filters apply to it too, which leaves its example unrun with a `nil` status — reading as "the hook never fired" — so add it to `filtered_examples` before running it.
 
-`after` hooks run in reverse registration order, so a probe registered in a later-loaded support file runs *before* the hook it means to observe. The `:js` hook that starts a browser is the `visit '/'` in `spec/support/capybara.rb`, and `spec/rails_helper.rb` requires `spec/support/**/*.rb` in sorted order, so a probe in a file that sorts after `capybara.rb`, such as `spec/support/zz_probe.rb`, measures before that hook fires; measuring in the spec itself is the alternative.
+`after` hooks run in reverse registration order and `before` hooks run in registration order — `rspec-core` registers `after` with `:prepend` and `before` with `:append`. `spec/rails_helper.rb` requires `spec/support/**/*.rb` in sorted order, so registration order is alphabetical: a probe that must observe another `after` hook's effect has to be registered before it, and a probe in a later-sorting file runs *ahead* of an `after` hook registered earlier. Do not infer the order from where a line sits in a file: measure inside the example, or register the probe deliberately.
 
 ## Continuous integration
 
