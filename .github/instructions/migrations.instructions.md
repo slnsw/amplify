@@ -13,7 +13,7 @@ Data migrations are in `db/data/`, written as `SeedMigration::Migration` subclas
 
 Use a data migration for a change to existing rows on a deployed host; use a schema migration for structure. Do not put data changes in `db/migrate/`: `db:test:prepare` loads `db/schema.rb`, which records structure only, so a data change made there reaches production and a developer's migrated database but never a test database built from the schema.
 
-Historical migrations did change data — `20180606054236_add_faqs.rb` creates a `faq` page and `20180814023313_add_slug_for_all_institutions.rb` saves every institution — and that is why `db/data/` exists. Two neighbours, `20180628020949_update_slug_on_institutions.rb` and `20180814022607_set_nsw_library_as_the_first_institution.rb`, have their data work commented out under the note `move_out_of_migration`; they are the pattern for retiring such a change, not a licence to add more.
+Historical migrations did change data — `20180606054236_add_faqs.rb` creates a `faq` page and `20180814023313_add_slug_for_all_institutions.rb` saves every institution — and that is why `db/data/` exists. Seven migrations carry a `move_out_of_migration` note, which records an intention to move that write into `db/data/`; it is a note, not a retirement. In six of the seven the note sits above code that still runs — `20180606054236_add_faqs.rb`, `20180606061247_add_about.rb`, `20180710052501_adding_footer_content_to_db.rb`, `20180717234124_add_moderator_role.rb`, `20180801064824_add_instructions_page.rb` and `20180802063320_add_tutotial_to_pages.rb` — and only `20180814022607_set_nsw_library_as_the_first_institution.rb` has retired its work, its `Institution.find_or_initialize_by` and `Collection.update_all` commented out. Retirement is not always marked either: `20180628020949_update_slug_on_institutions.rb` comments out `Institution.find_each(&:save)` under a note of its own, with no `move_out_of_migration` in the file. Read the code beneath the note before treating a migration as dead, and none of them is a model for new data work, which belongs in `db/data/`.
 
 ## An applied migration cannot be changed
 
@@ -23,7 +23,7 @@ That cuts both ways. A change to the *code* of an applied migration never reache
 
 ## `exec_query` needs positional binds
 
-Migrations that write SQL use `execute` — `db/migrate/20230404013631_add_pg_search_dmetaphone_support_functions.rb` and `db/migrate/20230323024119_add_pg_search_pg_trigram_support_functions.rb` create the extensions and functions that way, and neither takes parameters.
+Migrations that write SQL by hand use `execute` — `db/migrate/20230404013631_add_pg_search_dmetaphone_support_functions.rb` and `db/migrate/20230323024119_add_pg_search_pg_trigram_support_functions.rb` create the extensions and functions that way, and neither takes parameters. A third `execute` call exists, in the vendored `db/migrate/20180718045631_change_collation_for_tag_names.acts_as_taggable_on_engine.rb:12`, but it sits behind `ActsAsTaggableOn::Utils.using_mysql?` and never runs here; the two above are the ones that matter.
 
 If you do need bind parameters, `exec_query` takes positional `$1, $2` placeholders with `ActiveRecord::Relation::QueryAttribute` typed binds; named `:symbol` placeholders are not supported. `Reports::UserContributions` is the working example, and note that id binds use the column's own type (`Collection.type_for_attribute('id')`) rather than `ActiveRecord::Type::Integer`, which is 4 bytes and raises `ActiveModel::RangeError` above 2^31−1.
 
