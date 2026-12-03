@@ -360,16 +360,40 @@ RSpec.describe Transcript, type: :model do
     end
   end
 
+  describe '.home_page_seed' do
+    it 'is stable within one cache window and changes in the next' do
+      time = Time.zone.parse('2026-12-03 10:00:00')
+
+      expect(described_class.home_page_seed(time)).to eq(described_class.home_page_seed(time + 14.minutes))
+      expect(described_class.home_page_seed(time)).not_to eq(described_class.home_page_seed(time + 16.minutes))
+    end
+  end
+
+  describe '.seeded_random_order' do
+    it 'gives one order per seed and a different order for another seed' do
+      expect(described_class.seeded_random_order('abc').to_s)
+        .to eq(described_class.seeded_random_order('abc').to_s)
+      expect(described_class.seeded_random_order('abc').to_s)
+        .not_to eq(described_class.seeded_random_order('def').to_s)
+    end
+  end
+
+  describe '.home_page_size' do
+    it 'uses the project page size' do
+      expect(described_class.home_page_size).to eq(48)
+    end
+  end
+
   describe '.randomize_list' do
-    # Random order is asked of the database rather than shuffled in Ruby: the
-    # homepage lists every published transcript, and loading them all to shuffle
-    # them was what made an uncached visit expensive.
-    it 'orders the query randomly and bounds it to one page' do
+    # The order has to be the same on page two as on page one, which ORDER BY
+    # RANDOM() cannot promise: it re-rolls per request, so paged visitors saw
+    # repeats and gaps. The seed travels from the first page's URL.
+    it 'orders by the seed and bounds the result to one page' do
       allow(described_class).to receive(:home_page_size).and_return(3)
       query = described_class.where(id: [])
-      result = described_class.randomize_list(query)
+      result = described_class.randomize_list(query, seed: 'abc')
 
-      expect(result.to_sql).to include('ORDER BY RANDOM()', 'LIMIT 3')
+      expect(result.to_sql).to include("md5(transcripts.id::text || 'abc')", 'LIMIT 3')
     end
   end
 

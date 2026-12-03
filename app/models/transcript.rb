@@ -170,7 +170,7 @@ class Transcript < ApplicationRecord
   end
 
   def self.get_for_home_page(params)
-    Rails.cache.fetch(home_page_cache_key(params), expires_in: 15.minutes) do
+    Rails.cache.fetch(home_page_cache_key(params), expires_in: HOME_PAGE_CACHE_TTL) do
       sort = params[:sort_by].to_s
       query = build_base_query_for_home_page
       query = apply_filters_to_query(query, params)
@@ -183,6 +183,11 @@ class Transcript < ApplicationRecord
   # Every cached homepage listing sits under this prefix, which is what lets a
   # publish or unpublish drop them all without knowing the parameters.
   HOME_PAGE_CACHE_PREFIX = "#{ENV.fetch('PROJECT_ID', nil)}:Transcript:get_for_home_page".freeze
+
+  # One window for both the cache entry and the ordering seed, so the order a
+  # visitor pages through is the order that was cached for them.
+  HOME_PAGE_CACHE_TTL = 15.minutes
+  HOME_PAGE_DEFAULT_SIZE = 48
 
   def self.home_page_cache_key(params)
     "#{HOME_PAGE_CACHE_PREFIX}:#{Digest::SHA1.hexdigest(params.to_s)}"
@@ -249,8 +254,18 @@ class Transcript < ApplicationRecord
     end
   end
 
-  def self.randomize_list(query)
-    query.order(Arel.sql('RANDOM()')).limit(home_page_size)
+  def self.randomize_list(query, seed: home_page_seed, offset: 0, limit: home_page_size)
+    query.order(seeded_random_order(seed)).offset(offset).limit(limit)
+  end
+
+  # A shuffle that survives pagination: every page of one window hashes the same
+  # seed into the order, so page two continues page one instead of re-rolling it.
+  def self.seeded_random_order(seed)
+    Arel.sql("md5(transcripts.id::text || #{ActiveRecord::Base.connection.quote(seed.to_s)})")
+  end
+
+  def self.home_page_seed(time = Time.current)
+    Digest::SHA1.hexdigest("home-page:#{time.to_i / HOME_PAGE_CACHE_TTL.to_i}")
   end
 
   # The homepage renders one page of items; `transcriptsPerPage` is what the project
@@ -258,7 +273,7 @@ class Transcript < ApplicationRecord
   def self.home_page_size
     project = Project.getActive
     configured = project && project[:data]['transcriptsPerPage'].to_i
-    configured.to_i.positive? ? configured : 500
+    configured.to_i.positive? ? configured : HOME_PAGE_DEFAULT_SIZE
   end
 
   def self.get_for_homepage(page = 1, options = {})
