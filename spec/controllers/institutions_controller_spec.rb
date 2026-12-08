@@ -9,7 +9,7 @@ RSpec.describe InstitutionsController, type: :controller do
 
     before do
       allow(controller).to receive(:build_params).and_return({})
-      allow(TranscriptService).to receive(:search).and_return(transcripts)
+      allow(TranscriptService).to receive(:home_page_listing).and_return(items: transcripts, more: false)
       allow(Theme).to receive(:order).and_return([])
       allow(SortList).to receive(:list).and_return([])
       allow(Institution).to receive_message_chain(:friendly, :find).and_return(institution) # rubocop:disable RSpec/MessageChain
@@ -68,10 +68,34 @@ RSpec.describe InstitutionsController, type: :controller do
       end
     end
 
+    context 'when a page and seed are given' do
+      before do
+        allow(TranscriptService).to receive(:home_page_listing).and_return(items: [], more: false)
+        allow(Transcript).to receive(:issued_home_page_seed?).and_return(true)
+      end
+
+      it 'passes them through to the listing' do
+        get :index, params: { path: institution.slug, page: 2, seed: 'b' * 40 }
+
+        expect(TranscriptService).to have_received(:home_page_listing)
+          .with(hash_including(page: 2, seed: 'b' * 40))
+      end
+    end
+
     context 'when requested format is not html' do
       it 'returns not found' do
         get :index, params: { path: institution.slug, format: :json }
         expect(response).to have_http_status(:not_found)
+      end
+    end
+
+    # The Load more append is a js request to the same action. Anything else is
+    # still refused; only js joins html.
+    context 'when requested format is js' do
+      it 'answers it rather than 404' do
+        get :index, params: { path: institution.slug, page: 2, seed: 'b' * 40, format: :js }
+
+        expect(response).to be_successful
       end
     end
   end

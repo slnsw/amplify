@@ -17,7 +17,7 @@ gem 'time'
 gem 'uri'
 
 # Bundle edge Rails instead: gem "rails", github: "rails/rails", branch: "main"
-gem 'rails', '~> 8.1', '>= 8.1.4'
+gem 'rails', '~> 8.1', '>= 8.1.4.1'
 
 # The original asset pipeline for Rails [https://github.com/rails/sprockets-rails]
 # Pin to the patched 4.x line: Sprockets 3.x uses ERB's positional constructor
@@ -26,7 +26,7 @@ gem 'erb', '~> 4.0', '>= 4.0.4.1'
 gem 'sprockets-rails'
 
 # Use the Puma web server [https://github.com/puma/puma]
-gem 'puma', '~> 8.0', '>= 8.0.2'
+gem 'puma', '~> 8.1', '>= 8.1.2'
 gem 'puma-daemon', '~> 0.5', require: false
 
 # Use JavaScript with ESM import maps [https://github.com/rails/importmap-rails]
@@ -70,7 +70,7 @@ gem 'pg_search', '~> 2.1.4'
 gem 'will_paginate', '~> 3.3.0'
 
 # Caching
-gem 'dalli', '~> 3.0'
+gem 'dalli', '~> 3.2', '>= 3.2.16'
 
 # Disabling assets; replaced with Gulp
 gem 'autoprefixer-rails', '>= 9.1.0'
@@ -189,6 +189,7 @@ group :development do
   gem 'ed25519', '~> 1.2'
 
   gem 'brakeman', '~> 8.0'
+  gem 'bundler-audit', '~> 0.9', require: false
   gem 'dotenv-rails', '~> 2.7.1'
   gem 'letter_opener', '~> 1.7.0'
 end
@@ -214,8 +215,20 @@ end
 # tracking errors
 gem 'bugsnag'
 gem 'draper', '~> 4.0.2'
-gem 'nokogiri', '~> 1.18', '>= 1.18.9'
-gem 'sanitize', '~> 6.0.0'
+# Sanitize 7.0.2 needs Nokogiri 1.19.7 for its escaping fixes.
+gem 'nokogiri', '~> 1.19', '>= 1.19.7'
+# Floors for the advisories bundler-audit reports: sanitize needs 7.0.2, and the
+# two transitive gems are pinned so a conservative update cannot hold them back.
+gem 'rails-html-sanitizer', '~> 1.7', '>= 1.7.2'
+gem 'sanitize', '~> 7.0', '>= 7.0.2'
+gem 'websocket-driver', '~> 0.9', '>= 0.9.0'
+# Floors for the remaining audited advisories, each patched within its current
+# major line so a conservative update cannot hold them back.
+gem 'addressable', '~> 2.9', '>= 2.9.1'
+gem 'msgpack', '~> 1.8', '>= 1.8.7'
+gem 'net-ssh', '~> 7.3', '>= 7.3.10'
+gem 'omniauth', '~> 2.2', '>= 2.2.0'
+gem 'rack', '~> 2.2', '>= 2.2.25'
 
 gem 'acts_as_singleton', '~> 0.0.8'
 gem 'acts-as-taggable-on', '~> 13.0'

@@ -22,6 +22,19 @@ RSpec.describe TranscriptFilesController, type: :controller do
     it 'responds with json content type' do
       expect(response.content_type).to include 'application/json'
     end
+
+    # The route documents `page=1`, and the response reports `current_page`, but
+    # the parameter was ignored, so every request served page one.
+    context 'when a page is requested' do
+      before do
+        allow(Transcript).to receive(:get_updated_after).and_return(transcripts)
+        get :index, params: { updated_after: '2020-01-01', page: 2 }, as: :json
+      end
+
+      it 'forwards it to the listing' do
+        expect(Transcript).to have_received(:get_updated_after).with(anything, '2')
+      end
+    end
   end
 
   describe '#show' do

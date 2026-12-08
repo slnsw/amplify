@@ -25,9 +25,19 @@ module Publishable
 
   def publish!
     update_column('published_at', Time.current)
+    clear_listing_cache_after_commit
   end
 
   def unpublish!
     update_column('published_at', nil)
+    clear_listing_cache_after_commit
+  end
+
+  # `update_column` skips callbacks, so the clear is scheduled by hand and
+  # deferred until the write is visible on other connections.
+  def clear_listing_cache_after_commit
+    ActiveRecord::Base.transaction do
+      ActiveRecord.after_all_transactions_commit { Transcript.clear_home_page_cache }
+    end
   end
 end

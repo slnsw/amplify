@@ -12,7 +12,7 @@ RSpec.describe HomeController, type: :controller do
 
     before do
       allow(controller).to receive(:build_params).and_return(params)
-      allow(TranscriptService).to receive(:search).with(params).and_return(transcripts)
+      allow(TranscriptService).to receive(:home_page_listing).and_return(items: transcripts, more: false)
       allow(Theme).to receive(:order).with(name: :asc).and_return([])
       allow(SortList).to receive(:list).and_return([])
     end
@@ -28,7 +28,7 @@ RSpec.describe HomeController, type: :controller do
       end
 
       it 'assigns `@build_params` with correct params' do
-        expect(assigns(:build_params)).to eq(params)
+        expect(assigns(:build_params)).to include(params)
       end
 
       it 'assigns `@transcripts` from the TranscriptService' do
@@ -51,7 +51,7 @@ RSpec.describe HomeController, type: :controller do
       end
 
       it 'assigns `@build_params` with correct params' do
-        expect(assigns(:build_params)).to eq(params)
+        expect(assigns(:build_params)).to include(params)
       end
 
       it 'assigns `@transcripts` from the TranscriptService' do
@@ -64,12 +64,66 @@ RSpec.describe HomeController, type: :controller do
     end
   end
 
+  describe '#index with a page and seed' do
+    let(:params) { {} }
+    let(:generated_seed) { 'a' * 40 }
+    let(:given_seed) { 'b' * 40 }
+
+    before do
+      allow(controller).to receive_messages(build_params: params, current_user: nil)
+      allow(Theme).to receive(:order).with(name: :asc).and_return([])
+      allow(SortList).to receive(:list).and_return([])
+      allow(Transcript).to receive(:home_page_seed).and_return(generated_seed)
+      allow(Transcript).to receive(:issued_home_page_seed?) { |seed| seed == given_seed }
+      allow(TranscriptService).to receive(:home_page_listing).and_return(items: [], more: false)
+    end
+
+    it 'passes them through to the listing' do
+      get :index, params: { page: 2, seed: given_seed }
+
+      expect(TranscriptService).to have_received(:home_page_listing)
+        .with(hash_including(page: 2, seed: given_seed))
+    end
+
+    it 'restarts from page one when the continuation seed has expired', :aggregate_failures do
+      allow(Transcript).to receive(:issued_home_page_seed?).and_return(false)
+
+      get :index, params: { page: 2, seed: 'c' * 40 }
+
+      expect(assigns(:continuation_expired)).to be(true)
+      expect(TranscriptService).to have_received(:home_page_listing)
+        .with(hash_including(page: 1, seed: generated_seed))
+    end
+
+    it 'rejects a seed it never issued' do
+      allow(Transcript).to receive(:issued_home_page_seed?).and_return(false)
+
+      get :index, params: { page: 1, seed: 'c' * 40 }
+
+      expect(TranscriptService).to have_received(:home_page_listing)
+        .with(hash_including(seed: generated_seed))
+    end
+
+    it 'replaces a seed it did not generate' do
+      get :index, params: { page: 1, seed: 'not-a-seed' }
+
+      expect(TranscriptService).to have_received(:home_page_listing)
+        .with(hash_including(seed: generated_seed))
+    end
+
+    it 'answers a js request' do
+      get :index, params: { page: 2, seed: given_seed, format: :js }
+
+      expect(response).to be_successful
+    end
+  end
+
   describe '#index with rendered views (hero content url=nil guard)' do
     render_views
 
     before do
       allow(controller).to receive(:build_params).and_return({})
-      allow(TranscriptService).to receive(:search).and_return([])
+      allow(TranscriptService).to receive(:home_page_listing).and_return(items: [], more: false)
       allow(Theme).to receive(:order).with(name: :asc).and_return([])
       allow(SortList).to receive(:list).and_return([])
     end

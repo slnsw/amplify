@@ -4,7 +4,7 @@
   "logo": "/nsw-state-library-amplify/assets/img/logo.png",
   "apiUrl": "",
   "useVendorAudio": true,
-  "transcriptsPerPage": 500,
+  "transcriptsPerPage": 48,
   "maxLineTimeOverlapMs": -1,
   "allowTranscriptDownload": true,
   "gaCode": "",

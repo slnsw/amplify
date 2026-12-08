@@ -26,6 +26,10 @@ class Institution < ApplicationRecord
 
   validate :image_size_restriction
 
+  # Hiding an institution takes its collections and their transcripts out of the
+  # public listings, which the cached listing would otherwise keep serving.
+  after_commit :clear_cached_home_page_listing, if: :saved_change_to_hidden?
+
   HUMANIZED_ATTRIBUTES = {
     :slug => 'UID'
   }
@@ -36,6 +40,10 @@ class Institution < ApplicationRecord
 
   def self.human_attribute_name(attr, options = {})
     HUMANIZED_ATTRIBUTES[attr.to_sym] || super
+  end
+
+  def clear_cached_home_page_listing
+    Transcript.clear_home_page_cache
   end
 
   def institution_links

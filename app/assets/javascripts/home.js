@@ -59,6 +59,23 @@ $(document).ready(function() {
     scrollDown();
   }
 
+  // Append the next page instead of replacing the list. The href is a real URL,
+  // so it still works when this script does not run.
+  $(document).on('click', '[data-load-more]', function(event) {
+    // A modified click, or a button other than the left one, means "open this
+    // somewhere else": leave the real href to the browser instead of cancelling it.
+    // `button` is absent on a click triggered in code, so this only guards real ones.
+    if (event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    var $link = $(this);
+    if ($link.data('loading')) return;
+    $link.data('loading', true);
+    $.ajax({ url: $link.data('url'), dataType: 'script' })
+      .fail(function() { $link.data('loading', false); });
+  });
+
   $('#institution').change(function() {
     $(this.form).submit();
   });
