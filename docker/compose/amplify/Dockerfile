@@ -1,5 +1,5 @@
 # Use the official Ruby image with version 3.4.13 as the base image
-FROM ruby:3.4.13
+FROM ruby:3.4.13-slim-trixie
 
 # Set the working directory in the container
 WORKDIR /app
@@ -11,6 +11,7 @@ RUN apt-get update \
     && apt-get install -y \
         nodejs \
         npm \
+        libpq-dev \
         postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
