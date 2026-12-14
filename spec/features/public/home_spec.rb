@@ -158,6 +158,32 @@ RSpec.feature 'Home page', :js do
     expect(page).to have_no_css('.load-more.is-loading')
   end
 
+  # The wrapper is re-rendered on success, so the message should disappear with it
+  # rather than needing a second code path to clear it. Three transcripts and a page
+  # size of one leave the control in place after the append, which is what makes the
+  # cleared message observable rather than merely gone with the button.
+  scenario 'clears the failure message when the next attempt succeeds', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Mike transcript' }, { title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    home = HomePage.new.visit_path
+
+    page.execute_script('window.realAjax = $.ajax; $.ajax = function () { return $.Deferred().reject().promise(); };')
+    home.load_more
+    wait_for_ajax_settle
+    expect(page.find('.load-more__status').text).to eq('Unable to load more, please try again.')
+
+    page.execute_script('$.ajax = window.realAjax;')
+    home.load_more
+    wait_for_ajax_settle
+
+    expect(page.find('.load-more__status', visible: :all).text).to eq('')
+    expect(page.find('.load-more__label').text).to eq('Load more')
+    expect(page).to have_css('.transcript_item__title', count: 2)
+  end
+
   # Two clicks before the first response lands must not request page two twice,
   # which would append the same rows twice.
   scenario 'ignores a second click while the next page is loading', :aggregate_failures do
