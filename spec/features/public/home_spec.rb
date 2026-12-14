@@ -133,6 +133,31 @@ RSpec.feature 'Home page', :js do
     expect(state['spinner']).to eq('inline-block')
   end
 
+  # The append has to fail without a real network failure: a 404 resource logs a
+  # SEVERE console entry, and the suite-wide JavaScript guard fails the example on
+  # one. Replacing the transport with a rejected promise exercises the handler's
+  # failure branch and nothing else.
+  scenario 'reports a failed request and keeps the button usable', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    home = HomePage.new.visit_path
+
+    # A live region added at the same moment as its text is not announced, so the
+    # region has to be in the document first.
+    expect(page).to have_css('.load-more__status[role="status"]', text: '', visible: :all)
+
+    page.execute_script('window.realAjax = $.ajax; $.ajax = function () { return $.Deferred().reject().promise(); };')
+    home.load_more
+    wait_for_ajax_settle
+
+    expect(page.find('.load-more__status').text).to eq('Unable to load more, please try again.')
+    expect(page.find('.load-more__label').text).to eq('Load more')
+    expect(page).to have_no_css('.load-more.is-loading')
+  end
+
   # Two clicks before the first response lands must not request page two twice,
   # which would append the same rows twice.
   scenario 'ignores a second click while the next page is loading', :aggregate_failures do

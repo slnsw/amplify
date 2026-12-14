@@ -19,6 +19,11 @@
   &.is-loading &__spinner {
     display: inline-block;
   }
+
+  &__status {
+    margin: 0.75rem 0 0;
+    color: $mid-red;
+  }
 }
 
 @keyframes load-more-spin {

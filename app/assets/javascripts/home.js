@@ -79,10 +79,16 @@ $(document).ready(function() {
 
     $link.data('loading', true);
     $wrapper.addClass('is-loading').attr('aria-busy', 'true');
+    $wrapper.find('.load-more__status').text('');
     $label.text('Loading..');
 
     $.ajax({ url: $link.data('url'), dataType: 'script' })
-      .fail(function() { $link.data('loading', false); });
+      .fail(function() {
+        $link.data('loading', false);
+        $wrapper.removeClass('is-loading').removeAttr('aria-busy');
+        $label.text($label.data('idle'));
+        $wrapper.find('.load-more__status').text('Unable to load more, please try again.');
+      });
   });
 
   $('#institution').change(function() {
