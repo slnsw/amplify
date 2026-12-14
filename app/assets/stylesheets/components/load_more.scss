@@ -1,6 +1,16 @@
 .load-more {
   text-align: center;
 
+  // `.button` centres its text with a fixed `line-height`, which leaves an
+  // inline-block spinner and the label on different centres - measured 10.4px
+  // apart, with the label hanging 3.4px below the button. Flex centres both
+  // against the same axis whatever the font size or the button's own metrics.
+  &__button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
   // A bordered circle rather than `.lds-ripple`, which is 64px and cannot fit
   // inside the button. `currentColor` takes the button's own foreground.
   // `spin` is defined only in `project.css`, which this bundle does not load.
@@ -9,7 +19,7 @@
     width: 1em;
     height: 1em;
     margin-right: 0.4em;
-    vertical-align: -0.1em;
+    flex: 0 0 auto;
     border: 2px solid currentColor;
     border-top-color: transparent;
     border-radius: 50%;

@@ -122,7 +122,8 @@ RSpec.feature 'Home page', :js do
           loading: wrapper.classList.contains('is-loading'),
           busy: wrapper.getAttribute('aria-busy'),
           label: label ? label.textContent : null,
-          spinner: spinner ? window.getComputedStyle(spinner).display : null
+          spinnerDisplay: spinner ? window.getComputedStyle(spinner).display : null,
+          spinnerWidth: spinner ? spinner.getBoundingClientRect().width : 0
         };
       })();
     JS
@@ -130,7 +131,47 @@ RSpec.feature 'Home page', :js do
     expect(state['loading']).to be(true)
     expect(state['busy']).to eq('true')
     expect(state['label']).to eq('Loading..')
-    expect(state['spinner']).to eq('inline-block')
+    # A flex item blockifies, so the keyword says nothing about visibility; what
+    # proves the stylesheet applied is that the spinner has been given a box.
+    expect(state['spinnerDisplay']).not_to eq('none')
+    expect(state['spinnerWidth']).to be > 0
+  end
+
+  # The button sets a line-height for centring text, so a spinner aligned to the
+  # baseline and a label left on it do not share a centre: measured at 10.4px apart,
+  # with the text overflowing the button's bottom edge by 3.4px. Asserting the two
+  # midpoints rather than a pixel offset in the stylesheet is what makes this a
+  # behaviour, so a change to either the font size or the button's metrics cannot
+  # silently pull them apart again.
+  scenario 'aligns the spinner with the loading label', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript', description: 'Alpha description' },
+      extra_transcripts: [{ title: 'Zulu transcript', description: 'Zulu description' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    HomePage.new.visit_path
+
+    geometry = page.evaluate_script(<<~JS)
+      (function () {
+        window.realAjax = $.ajax;
+        $.ajax = function () { return $.Deferred().promise(); };
+        document.querySelector('[data-load-more]').click();
+        var link = document.querySelector('[data-load-more]');
+        var label = link.querySelector('.load-more__label').getBoundingClientRect();
+        var spinner = link.querySelector('.load-more__spinner').getBoundingClientRect();
+        var button = link.getBoundingClientRect();
+        return {
+          offset: Math.abs((spinner.top + spinner.height / 2) - (label.top + label.height / 2)),
+          escapesTop: button.top - label.top,
+          escapesBottom: label.bottom - button.bottom
+        };
+      })();
+    JS
+
+    expect(geometry['offset']).to be_within(1).of(0)
+    # Negative means the label is inside the button; a positive value is how far it hangs out.
+    expect(geometry['escapesTop']).to be <= 1
+    expect(geometry['escapesBottom']).to be <= 1
   end
 
   # The append has to fail without a real network failure: a 404 resource logs a
