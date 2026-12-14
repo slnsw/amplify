@@ -22,7 +22,7 @@ RUN bundle install --without development test
 
 # Install JavaScript dependencies
 COPY package.json package-lock.json ./
-RUN npm install
+RUN npm install --ignore-scripts
 
 # For temporary testing in ECS
 ENV NEW_RELIC_AGENT_ENABLED=false

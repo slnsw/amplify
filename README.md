@@ -143,7 +143,7 @@ cp -R project/sample-project project/<your-project-id>
 
 ```bash
 bundle install
-npm install
+npm install --ignore-scripts
 ```
 
 ### 5) Prepare database

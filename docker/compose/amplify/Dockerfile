@@ -19,8 +19,8 @@ RUN apt-get update \
 COPY Gemfile Gemfile.lock ./
 RUN bundle install
 
-# Run npm install
-RUN npm install
+# Run npm install --ignore-scripts
+RUN npm install --ignore-scripts
 
 # Precompile all assets
 RUN bundle exec assets:precompile
