@@ -146,8 +146,9 @@ RSpec.feature 'Home page', :js do
     home = HomePage.new.visit_path
 
     # A live region added at the same moment as its text is not announced, so the
-    # region has to be in the document first.
-    expect(page).to have_css('.load-more__status[role="status"]', text: '', visible: :all)
+    # region has to be in the document, and empty, before anything is written to it.
+    # `text: ''` would match any content at all, so the emptiness is asserted directly.
+    expect(page.find('.load-more__status', visible: :all).text).to eq('')
 
     page.execute_script('window.realAjax = $.ajax; $.ajax = function () { return $.Deferred().reject().promise(); };')
     home.load_more
