@@ -71,7 +71,16 @@ $(document).ready(function() {
     event.preventDefault();
     var $link = $(this);
     if ($link.data('loading')) return;
+
+    var $wrapper = $link.closest('.load-more');
+    var $label = $link.find('.load-more__label');
+    // The idle wording lives in the template, so it is captured rather than repeated.
+    $label.data('idle', $label.data('idle') || $label.text());
+
     $link.data('loading', true);
+    $wrapper.addClass('is-loading').attr('aria-busy', 'true');
+    $label.text('Loading..');
+
     $.ajax({ url: $link.data('url'), dataType: 'script' })
       .fail(function() { $link.data('loading', false); });
   });

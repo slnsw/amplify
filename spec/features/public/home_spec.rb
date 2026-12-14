@@ -100,6 +100,39 @@ RSpec.feature 'Home page', :js do
     expect(default_prevented).to be(false)
   end
 
+  # The wrapper's class is what the stylesheet keys the spinner off, and the label
+  # is read out of the DOM the same way a visitor sees it, so both are asserted from
+  # one synchronous snapshot taken while the request is still in flight.
+  scenario 'shows the next page is loading while the request is in flight', :aggregate_failures do
+    build_content_world(
+      transcript_attributes: { title: 'Alpha transcript' },
+      extra_transcripts: [{ title: 'Zulu transcript' }]
+    )
+    allow(Transcript).to receive(:home_page_size).and_return(1)
+    HomePage.new.visit_path
+
+    state = page.evaluate_script(<<~JS)
+      (function () {
+        var link = document.querySelector('[data-load-more]');
+        link.click();
+        var wrapper = link.closest('.load-more');
+        var spinner = link.querySelector('.load-more__spinner');
+        var label = link.querySelector('.load-more__label');
+        return {
+          loading: wrapper.classList.contains('is-loading'),
+          busy: wrapper.getAttribute('aria-busy'),
+          label: label ? label.textContent : null,
+          spinner: spinner ? window.getComputedStyle(spinner).display : null
+        };
+      })();
+    JS
+
+    expect(state['loading']).to be(true)
+    expect(state['busy']).to eq('true')
+    expect(state['label']).to eq('Loading..')
+    expect(state['spinner']).to eq('inline-block')
+  end
+
   # Two clicks before the first response lands must not request page two twice,
   # which would append the same rows twice.
   scenario 'ignores a second click while the next page is loading', :aggregate_failures do

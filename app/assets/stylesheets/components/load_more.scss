@@ -1,0 +1,28 @@
+.load-more {
+  text-align: center;
+
+  // A bordered circle rather than `.lds-ripple`, which is 64px and cannot fit
+  // inside the button. `currentColor` takes the button's own foreground.
+  // `spin` is defined only in `project.css`, which this bundle does not load.
+  &__spinner {
+    display: none;
+    width: 1em;
+    height: 1em;
+    margin-right: 0.4em;
+    vertical-align: -0.1em;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: load-more-spin 0.8s linear infinite;
+  }
+
+  &.is-loading &__spinner {
+    display: inline-block;
+  }
+}
+
+@keyframes load-more-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
